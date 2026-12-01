@@ -2,6 +2,8 @@
 
 import json
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -185,6 +187,45 @@ def pin_omo_plugin(config: dict, version: str | None) -> dict:
     return pinned
 
 
+def preinstall_plugins(config: dict, runtime_dir: Path) -> dict:
+    plugins = config.get("plugin", [])
+    specs = [entry if isinstance(entry, str) else entry[0] for entry in plugins]
+    packages = [spec for spec in specs if not spec.startswith(("file:", ".", "/"))]
+    if packages:
+        cache = runtime_dir / "cache"
+        try:
+            subprocess.run(
+                [
+                    "bun",
+                    "add",
+                    "--cwd",
+                    str(runtime_dir),
+                    "--exact",
+                    "--ignore-scripts",
+                    "--cache-dir",
+                    str(cache),
+                    "--",
+                    *packages,
+                ],
+                check=True,
+            )
+        finally:
+            if cache.exists():
+                shutil.rmtree(cache)
+    localized = []
+    for entry, spec in zip(plugins, specs):
+        if spec in packages:
+            name = (
+                "@" + spec[1:].split("@", 1)[0]
+                if spec.startswith("@")
+                else spec.split("@", 1)[0]
+            )
+            local = (runtime_dir / "node_modules" / name).as_uri()
+            entry = local if isinstance(entry, str) else [local, *entry[1:]]
+        localized.append(entry)
+    return {**config, "plugin": localized}
+
+
 def main():
     anthropic_key = os.environ.get("ANTHROPIC_API_KEY")
     openai_key = os.environ.get("OPENAI_API_KEY")
@@ -265,7 +306,13 @@ def main():
         merged_config = merge_configs(merged_config, {"model": primary_override})
     if override_config:
         merged_config = merge_configs(merged_config, override_config)
-    config_file.write_text(json.dumps(merged_config, indent=2))
+    runtime_dir = os.environ.get("DOBBYPHUS_RUNTIME_DIR")
+    runtime_config = (
+        preinstall_plugins(merged_config, Path(runtime_dir))
+        if runtime_dir
+        else merged_config
+    )
+    config_file.write_text(json.dumps(runtime_config, indent=2))
 
     omo5 = (omo_config.omo_major_version(omo_version) or 0) >= 5
     plugins = merged_config.get("plugin", [])

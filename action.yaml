@@ -594,14 +594,6 @@ runs:
         # yamllint disable-line rule:line-length
         key: opencode-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.opencode }}
 
-    - name: Cache bun
-      if: steps.review_baseline.outputs.skip != 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-      with:
-        path: ~/.bun/install/cache
-        # yamllint disable-line rule:line-length
-        key: bun-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.oh_my_opencode }}
-
     - name: Install
       if: steps.review_baseline.outputs.skip != 'true'
       shell: bash

@@ -462,3 +462,31 @@ class TestMainOmo5Config:
 
         assert result.returncode == 1
         assert "omo.jsonc" in result.stderr
+
+
+def test_plugins_use_preinstalled_packages(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        config.subprocess, "run", lambda command, **kwargs: calls.append(command)
+    )
+    original = {
+        "plugin": [
+            "oh-my-openagent@5.1.90",
+            ["@scope/plugin@1", {"option": True}],
+            "file:///local/plugin.js",
+        ]
+    }
+    result = config.preinstall_plugins(original, tmp_path)
+    assert result["plugin"] == [
+        (tmp_path / "node_modules/oh-my-openagent").as_uri(),
+        [(tmp_path / "node_modules/@scope/plugin").as_uri(), {"option": True}],
+        "file:///local/plugin.js",
+    ]
+    command = calls[0]
+    assert "--ignore-scripts" in command
+    assert command[command.index("--cache-dir") + 1] == str(tmp_path / "cache")
+    assert command[command.index("--") + 1 :] == [
+        "oh-my-openagent@5.1.90",
+        "@scope/plugin@1",
+    ]
+    assert original["plugin"][0] == "oh-my-openagent@5.1.90"

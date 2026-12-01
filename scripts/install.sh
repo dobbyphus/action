@@ -107,7 +107,21 @@ export PATH="$HOME/.opencode/bin:$PATH"
 echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
 
 OMO_VERSION="${OH_MY_OPENCODE_VERSION:-latest}"
-env -u GH_TOKEN bunx "oh-my-opencode@${OMO_VERSION#v}" install \
+CONFIG_DIR="$HOME/.config/opencode"
+mkdir -p "$CONFIG_DIR"
+shopt -s nullglob
+chmod u+w "$CONFIG_DIR" "$HOME/.opencode" \
+  "$CONFIG_DIR"/*.json "$CONFIG_DIR"/*.jsonc \
+  "$HOME/.opencode"/*.json "$HOME/.opencode"/*.jsonc
+RUNTIME_DIR=$(mktemp -d "$CONFIG_DIR/runtime.XXXXXX")
+# Never execute restored package contents; Bun verifies fresh tarball downloads.
+trap 'rm -rf "$RUNTIME_DIR/cache"' EXIT
+env -u GH_TOKEN bun add --cwd "$RUNTIME_DIR" --exact --ignore-scripts \
+  --cache-dir "$RUNTIME_DIR/cache" \
+  "oh-my-opencode@${OMO_VERSION#v}" "@opencode-ai/plugin@${OPENCODE_VERSION#v}"
+echo "DOBBYPHUS_RUNTIME_DIR=$RUNTIME_DIR" >> "$GITHUB_ENV"
+
+env -u GH_TOKEN bun "$RUNTIME_DIR/node_modules/.bin/oh-my-opencode" install \
   --no-tui \
   --claude="${PROVIDER_ANTHROPIC:-max20}" \
   --openai="${PROVIDER_OPENAI:-no}" \
