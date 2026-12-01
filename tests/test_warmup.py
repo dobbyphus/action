@@ -6,6 +6,8 @@ import time
 from pathlib import Path
 from textwrap import dedent
 
+import pytest
+
 ROOT = Path(__file__).parent.parent
 WARMUP_SCRIPT = ROOT / "scripts" / "warmup.sh"
 
@@ -290,3 +292,51 @@ def test_warmup_rejects_provider_cache_without_models() -> None:
 
         assert result.returncode != 0
         assert "did not create complete provider caches" in result.stderr
+
+
+def test_warmup_kills_server_that_ignores_term(tmp_path: Path) -> None:
+    _write_executable(
+        tmp_path / "opencode",
+        """\
+        #!/usr/bin/env python3
+        import os, signal, time
+        from pathlib import Path
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        Path(os.environ["HOME"], "server-pid").write_text(str(os.getpid()))
+        print("provider init diagnostic", flush=True)
+        while True:
+            time.sleep(1)
+        """,
+    )
+    _write_executable(
+        tmp_path / "curl",
+        "#!/bin/bash\n"
+        'while [[ ! -f "$HOME/server-pid" ]]; do sleep 0.01; done\n'
+        '[[ "$*" == *"/global/health"* ]]\n',
+    )
+    process = subprocess.Popen(
+        ["bash", str(WARMUP_SCRIPT)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+        env={
+            **os.environ,
+            "HOME": str(tmp_path),
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        },
+    )
+    try:
+        _, stderr = process.communicate(timeout=10)
+        assert process.returncode == 1, stderr
+        assert "could not read the provider snapshot" in stderr
+        assert "provider init diagnostic" in stderr
+        server_pid = int((tmp_path / "server-pid").read_text())
+        with pytest.raises(ProcessLookupError):
+            os.kill(server_pid, 0)
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait()
