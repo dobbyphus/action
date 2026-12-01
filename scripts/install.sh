@@ -110,10 +110,7 @@ OMO_VERSION="${OH_MY_OPENCODE_VERSION:-latest}"
 CONFIG_DIR="$HOME/.config/opencode"
 mkdir -p "$CONFIG_DIR"
 shopt -s nullglob
-chmod u+w "$CONFIG_DIR" "$HOME/.opencode" \
-  "$CONFIG_DIR"/*.json "$CONFIG_DIR"/*.jsonc \
-  "$HOME/.opencode"/*.json "$HOME/.opencode"/*.jsonc
-python3 "$(dirname "$0")/config.py" --restore-plugins
+"$(dirname "$0")/restore-runtime.sh"
 RUNTIME_DIR=$(mktemp -d "$CONFIG_DIR/runtime.XXXXXX")
 # Never execute restored package contents; Bun verifies fresh tarball downloads.
 trap 'rm -rf "$RUNTIME_DIR/cache"' EXIT

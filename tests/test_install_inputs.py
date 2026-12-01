@@ -72,8 +72,10 @@ class TestProviderInstallInputs:
 
     def test_replay_outcome_reaches_final_status(self, tmp_path):
         action = ACTION_YAML.read_text()
-        assert action.index("- name: Replay commits as signed") < action.index(
-            "- name: Determine final exit code"
+        assert (
+            action.index("- name: Replay commits as signed")
+            < action.index("- name: Restore OpenCode config and clean up runtime")
+            < action.index("- name: Determine final exit code")
         )
         step = action.split("- name: Determine final exit code", 1)[1]
         script = textwrap.dedent(
