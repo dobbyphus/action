@@ -2,11 +2,11 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import unquote
 
 import omo_config
 
@@ -172,53 +172,58 @@ def merge_configs(base: dict, override: dict) -> dict:
     return merged
 
 
+def registry_package_name(spec: str) -> str | None:
+    match = re.fullmatch(
+        r"((?:@[a-zA-Z0-9._-]+/)?[a-zA-Z0-9._-]+)"
+        r"(?:@([a-zA-Z0-9.+_~^<>=*| -]*))?",
+        spec,
+    )
+    if not match:
+        return None
+
+    name, version = match.groups()
+    # Bare tarball filenames and named tarball specs are local files in npm.
+    file_spec = version if version is not None else name
+    if name.startswith((".", "_")):
+        return None
+    if not file_spec.startswith("@") and (
+        file_spec.startswith(".")
+        or file_spec.lower().endswith((".tgz", ".tar.gz", ".tar"))
+    ):
+        return None
+    return name
+
+
 def pin_omo_plugin(config: dict, version: str | None) -> dict:
     if not version or not isinstance(config.get("plugin"), list):
         return config
 
-    pinned = config.copy()
+    pinned_plugins = []
     package_version = version.removeprefix("v")
-    pinned["plugin"] = [
-        f"{entry.split('@', 1)[0]}@{package_version}"
-        if isinstance(entry, str)
-        and entry.split("@", 1)[0] in {"oh-my-opencode", "oh-my-openagent"}
-        else entry
-        for entry in config["plugin"]
-    ]
-    return pinned
+    for entry in config["plugin"]:
+        name = registry_package_name(entry) if isinstance(entry, str) else None
+        if name in {"oh-my-opencode", "oh-my-openagent"}:
+            entry = f"{name}@{package_version}"
+        pinned_plugins.append(entry)
+    return {**config, "plugin": pinned_plugins}
 
 
 def restore_plugin_specs() -> None:
     directory = Path.home() / ".config" / "opencode"
     target = directory / "opencode.json"
-    if not target.exists():
+    source = directory / "dobbyphus-plugins.json"
+    if not target.exists() or not source.exists():
         return
     config = read_json_object(target)
-    source = directory / "dobbyphus-plugins.json"
-    if source.exists():
-        config["plugin"] = read_json_object(source)["plugin"]
-    else:
-        # Migrate runtime URLs written before the package-spec snapshot existed.
-        for index, entry in enumerate(config.get("plugin", [])):
-            spec = entry if isinstance(entry, str) else entry[0]
-            local = Path(unquote(spec.removeprefix("file://")))
-            if not spec.startswith("file://") or not local.is_relative_to(directory):
-                continue
-            if not str(local.relative_to(directory)).startswith("runtime."):
-                continue
-            package = read_json_object(local / "package.json")
-            replacement = f"{package['name']}@{package['version']}"
-            if isinstance(entry, str):
-                config["plugin"][index] = replacement
-            else:
-                entry[0] = replacement
+    config["plugin"] = read_json_object(source)["plugin"]
     target.write_text(json.dumps(config, indent=2))
 
 
 def preinstall_plugins(config: dict, runtime_dir: Path) -> dict:
     plugins = config.get("plugin", [])
     specs = [entry if isinstance(entry, str) else entry[0] for entry in plugins]
-    packages = [spec for spec in specs if not spec.startswith(("file:", ".", "/"))]
+    names = [registry_package_name(spec) for spec in specs]
+    packages = [spec for spec, name in zip(specs, names) if name is not None]
     if packages:
         cache = runtime_dir / "cache"
         try:
@@ -241,13 +246,8 @@ def preinstall_plugins(config: dict, runtime_dir: Path) -> dict:
             if cache.exists():
                 shutil.rmtree(cache)
     localized = []
-    for entry, spec in zip(plugins, specs):
-        if spec in packages:
-            name = (
-                "@" + spec[1:].split("@", 1)[0]
-                if spec.startswith("@")
-                else spec.split("@", 1)[0]
-            )
+    for entry, name in zip(plugins, names):
+        if name is not None:
             local = (runtime_dir / "node_modules" / name).as_uri()
             entry = local if isinstance(entry, str) else [local, *entry[1:]]
         localized.append(entry)

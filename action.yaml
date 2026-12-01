@@ -673,6 +673,18 @@ runs:
         FORMAT_OUTPUT: ${{ inputs.format_output }}
         OPENCODE_PRINT_LOGS: ${{ inputs.opencode_print_logs }}
 
+    - name: Restore OpenCode config write access
+      if: always()
+      shell: bash
+      run: |
+        if [[ -n "${DOBBYPHUS_RUNTIME_DIR:-}" ]]; then
+          CONFIG_DIR="$HOME/.config/opencode"
+          shopt -s nullglob
+          chmod u+w "$CONFIG_DIR" "$HOME/.opencode" \
+            "$CONFIG_DIR"/*.json "$CONFIG_DIR"/*.jsonc \
+            "$HOME/.opencode"/*.json "$HOME/.opencode"/*.jsonc
+        fi
+
     - name: Verify review output
       id: review_output
       continue-on-error: true
