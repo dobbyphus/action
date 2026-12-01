@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 import omo_config
 
@@ -187,6 +188,33 @@ def pin_omo_plugin(config: dict, version: str | None) -> dict:
     return pinned
 
 
+def restore_plugin_specs() -> None:
+    directory = Path.home() / ".config" / "opencode"
+    target = directory / "opencode.json"
+    if not target.exists():
+        return
+    config = read_json_object(target)
+    source = directory / "dobbyphus-plugins.json"
+    if source.exists():
+        config["plugin"] = read_json_object(source)["plugin"]
+    else:
+        # Migrate runtime URLs written before the package-spec snapshot existed.
+        for index, entry in enumerate(config.get("plugin", [])):
+            spec = entry if isinstance(entry, str) else entry[0]
+            local = Path(unquote(spec.removeprefix("file://")))
+            if not spec.startswith("file://") or not local.is_relative_to(directory):
+                continue
+            if not str(local.relative_to(directory)).startswith("runtime."):
+                continue
+            package = read_json_object(local / "package.json")
+            replacement = f"{package['name']}@{package['version']}"
+            if isinstance(entry, str):
+                config["plugin"][index] = replacement
+            else:
+                entry[0] = replacement
+    target.write_text(json.dumps(config, indent=2))
+
+
 def preinstall_plugins(config: dict, runtime_dir: Path) -> dict:
     plugins = config.get("plugin", [])
     specs = [entry if isinstance(entry, str) else entry[0] for entry in plugins]
@@ -307,6 +335,10 @@ def main():
     if override_config:
         merged_config = merge_configs(merged_config, override_config)
     runtime_dir = os.environ.get("DOBBYPHUS_RUNTIME_DIR")
+    if runtime_dir:
+        (config_dir / "dobbyphus-plugins.json").write_text(
+            json.dumps({"plugin": merged_config.get("plugin", [])}, indent=2)
+        )
     runtime_config = (
         preinstall_plugins(merged_config, Path(runtime_dir))
         if runtime_dir
@@ -373,4 +405,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--restore-plugins"]:
+        restore_plugin_specs()
+    else:
+        main()

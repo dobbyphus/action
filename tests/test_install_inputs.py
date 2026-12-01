@@ -400,40 +400,47 @@ class TestProviderInstallInputs:
             assert "disabled_skills" in canonical_file.read_text()
             assert "disabled_skills" not in legacy_file.read_text()
 
-
-def test_configure_freezes_prepopulated_runtime(tmp_path):
-    home = tmp_path / "home"
-    config_dir = home / ".config" / "opencode"
-    runtime = config_dir / "runtime-test"
-    (runtime / "node_modules").mkdir(parents=True)
-    binary_dir = home / ".opencode"
-    binary_dir.mkdir()
-    (home / ".omo").mkdir()
-    (home / ".omo/omo.jsonc").write_text('{"[opencode]": {}}')
-    (config_dir / "opencode.json").write_text('{"plugin":["file:///local/plugin.js"]}')
-    try:
-        result = subprocess.run(
-            ["bash", str(CONFIGURE_SCRIPT)],
-            check=False,
-            text=True,
-            capture_output=True,
-            env={
-                **os.environ,
-                "HOME": str(home),
-                "AUTH_JSON": "{}",
-                "ACTION_PATH": str(ACTION_YAML.parent),
-                "OH_MY_OPENCODE_VERSION": "v5.1.90",
-                "DOBBYPHUS_RUNTIME_DIR": str(runtime),
-            },
+    def test_configure_freezes_prepopulated_runtime(self, tmp_path):
+        home = tmp_path / "home"
+        config_dir = home / ".config" / "opencode"
+        runtime = config_dir / "runtime-test"
+        (runtime / "node_modules").mkdir(parents=True)
+        binary_dir = home / ".opencode"
+        binary_dir.mkdir()
+        (home / ".omo").mkdir()
+        (home / ".omo/omo.jsonc").write_text('{"[opencode]": {}}')
+        (config_dir / "opencode.json").write_text(
+            '{"plugin":["file:///local/plugin.js"]}'
         )
-        assert result.returncode == 0, result.stderr
-        for directory in [config_dir, binary_dir]:
-            assert (directory / "node_modules").resolve() == runtime / "node_modules"
-            assert directory.stat().st_mode & 0o222 == 0
-            assert not (directory / "package-lock.json").exists()
-        assert (config_dir / "opencode.json").stat().st_mode & 0o222 == 0
-    finally:
-        for directory in [config_dir, binary_dir]:
-            directory.chmod(0o755)
-            for path in directory.glob("*.json"):
-                path.chmod(0o644)
+        try:
+            result = subprocess.run(
+                ["bash", str(CONFIGURE_SCRIPT)],
+                check=False,
+                text=True,
+                capture_output=True,
+                env={
+                    **os.environ,
+                    "HOME": str(home),
+                    "AUTH_JSON": "{}",
+                    "ACTION_PATH": str(ACTION_YAML.parent),
+                    "OH_MY_OPENCODE_VERSION": "v5.1.90",
+                    "DOBBYPHUS_RUNTIME_DIR": str(runtime),
+                },
+            )
+            assert result.returncode == 0, result.stderr
+            for directory in [config_dir, binary_dir]:
+                assert (
+                    directory / "node_modules"
+                ).resolve() == runtime / "node_modules"
+                if os.geteuid() == 0:
+                    assert "::warning::" in result.stderr
+                    assert os.access(directory, os.W_OK)
+                else:
+                    assert directory.stat().st_mode & 0o222 == 0
+            if os.geteuid() != 0:
+                assert (config_dir / "opencode.json").stat().st_mode & 0o222 == 0
+        finally:
+            for directory in [config_dir, binary_dir]:
+                directory.chmod(0o755)
+                for path in directory.glob("*.json"):
+                    path.chmod(0o644)

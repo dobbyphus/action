@@ -40,8 +40,8 @@ if [[ -n "${DOBBYPHUS_RUNTIME_DIR:-}" ]]; then
     # OpenCode skips its automatic npm install when the config dir is read-only.
     chmod a-w "$config_dir" "$config_dir"/*.json "$config_dir"/*.jsonc
     if [[ -w "$config_dir" ]]; then
-      echo "Cannot make OpenCode config directory read-only: $config_dir" >&2
-      exit 1
+      echo "::warning::OpenCode config remains writable; using the startup install fallback: $config_dir" >&2
+      chmod u+w "$config_dir" "$config_dir"/*.json "$config_dir"/*.jsonc
     fi
   done
 fi

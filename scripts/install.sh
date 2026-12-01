@@ -113,6 +113,7 @@ shopt -s nullglob
 chmod u+w "$CONFIG_DIR" "$HOME/.opencode" \
   "$CONFIG_DIR"/*.json "$CONFIG_DIR"/*.jsonc \
   "$HOME/.opencode"/*.json "$HOME/.opencode"/*.jsonc
+python3 "$(dirname "$0")/config.py" --restore-plugins
 RUNTIME_DIR=$(mktemp -d "$CONFIG_DIR/runtime.XXXXXX")
 # Never execute restored package contents; Bun verifies fresh tarball downloads.
 trap 'rm -rf "$RUNTIME_DIR/cache"' EXIT
@@ -131,6 +132,12 @@ env -u GH_TOKEN bun "$RUNTIME_DIR/node_modules/.bin/oh-my-opencode" install \
   --zai-coding-plan="${PROVIDER_ZAI_CODING_PLAN:-no}" \
   --kimi-for-coding="${PROVIDER_KIMI_FOR_CODING:-no}" \
   --opencode-go="${PROVIDER_OPENCODE_GO:-no}"
+
+for old_runtime in "$CONFIG_DIR"/runtime.*; do
+  if [[ -d "$old_runtime" && "$old_runtime" != "$RUNTIME_DIR" ]]; then
+    rm -rf "$old_runtime"
+  fi
+done
 
 echo "OpenCode version: $(opencode --version)"
 echo "oh-my-opencode version: ${OMO_VERSION#v}"
