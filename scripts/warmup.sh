@@ -72,7 +72,7 @@ if [[ "$server_ready" != "true" ]]; then
   fail "OpenCode warm-up server failed to start."
 fi
 
-if ! curl -fsS --max-time 45 "$SERVER_URL/provider" >"$PROVIDER_SNAPSHOT"; then
+if ! curl -fsS --max-time 180 "$SERVER_URL/provider" >"$PROVIDER_SNAPSHOT"; then
   fail "OpenCode warm-up could not read the provider snapshot."
 fi
 
