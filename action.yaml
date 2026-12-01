@@ -747,6 +747,7 @@ runs:
           "${{ steps.context.outputs.number }}"
 
     - name: Restore OpenCode config and clean up runtime
+      id: cleanup_runtime
       if: always()
       shell: bash
       run: '"${{ github.action_path }}/scripts/restore-runtime.sh" --cleanup'
@@ -766,7 +767,9 @@ runs:
           EXIT_CODE="${{ steps.review_output.outputs.exit_code }}"
         fi
 
-        if [[ "$EXIT_CODE" == "0" && "${{ steps.replay.outcome }}" == "failure" ]]; then
+        if [[ "$EXIT_CODE" == "0" ]] &&
+          [[ "${{ steps.replay.outcome }}" == "failure" ||
+            "${{ steps.cleanup_runtime.outcome }}" == "failure" ]]; then
           EXIT_CODE=1
         fi
 

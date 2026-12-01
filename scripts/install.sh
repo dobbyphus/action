@@ -112,12 +112,14 @@ mkdir -p "$CONFIG_DIR"
 shopt -s nullglob
 "$(dirname "$0")/restore-runtime.sh"
 RUNTIME_DIR=$(mktemp -d "$CONFIG_DIR/runtime.XXXXXX")
+echo "DOBBYPHUS_RUNTIME_DIR=$RUNTIME_DIR" >> "$GITHUB_ENV"
+# Keep Bun from using a package.json written by OpenCode in the parent directory.
+printf '{}\n' > "$RUNTIME_DIR/package.json"
 # Never execute restored package contents; Bun verifies fresh tarball downloads.
 trap 'rm -rf "$RUNTIME_DIR/cache"' EXIT
 env -u GH_TOKEN bun add --cwd "$RUNTIME_DIR" --exact --ignore-scripts \
   --cache-dir "$RUNTIME_DIR/cache" \
   "oh-my-opencode@${OMO_VERSION#v}" "@opencode-ai/plugin@${OPENCODE_VERSION#v}"
-echo "DOBBYPHUS_RUNTIME_DIR=$RUNTIME_DIR" >> "$GITHUB_ENV"
 
 env -u GH_TOKEN bun "$RUNTIME_DIR/node_modules/.bin/oh-my-opencode" install \
   --no-tui \
