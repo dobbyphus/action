@@ -15,6 +15,15 @@ SERVER_PID=""
 cleanup() {
   if [[ -n "$SERVER_PID" ]] && kill -0 "$SERVER_PID" 2>/dev/null; then
     kill "$SERVER_PID" 2>/dev/null || true
+    for _ in {1..50}; do
+      if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+        break
+      fi
+      sleep 0.1
+    done
+    if kill -0 "$SERVER_PID" 2>/dev/null; then
+      kill -KILL "$SERVER_PID" 2>/dev/null || true
+    fi
     wait "$SERVER_PID" 2>/dev/null || true
   fi
   if [[ -n "$LOG_FILE" ]]; then
@@ -31,7 +40,7 @@ trap 'exit 143' TERM
 LOG_FILE=$(mktemp -t dobbyphus-warmup.XXXXXX)
 PROVIDER_SNAPSHOT=$(mktemp -t dobbyphus-providers.XXXXXX)
 
-env -u OPENCODE_CLI_RUN_MODE opencode serve \
+env -u OPENCODE_CLI_RUN_MODE opencode serve --print-logs --log-level INFO \
   --hostname 127.0.0.1 \
   --port "$PORT" >"$LOG_FILE" 2>&1 &
 SERVER_PID=$!
