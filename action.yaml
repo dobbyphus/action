@@ -594,14 +594,6 @@ runs:
         # yamllint disable-line rule:line-length
         key: opencode-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.opencode }}
 
-    - name: Cache bun
-      if: steps.review_baseline.outputs.skip != 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-      with:
-        path: ~/.bun/install/cache
-        # yamllint disable-line rule:line-length
-        key: bun-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.oh_my_opencode }}
-
     - name: Install
       if: steps.review_baseline.outputs.skip != 'true'
       shell: bash
@@ -754,6 +746,12 @@ runs:
           "${{ steps.git.outputs.start_branch }}" \
           "${{ steps.context.outputs.number }}"
 
+    - name: Restore OpenCode config and clean up runtime
+      id: cleanup_runtime
+      if: always()
+      shell: bash
+      run: '"${{ github.action_path }}/scripts/restore-runtime.sh" --cleanup'
+
     - name: Determine final exit code
       id: final_status
       if: always()
@@ -769,7 +767,9 @@ runs:
           EXIT_CODE="${{ steps.review_output.outputs.exit_code }}"
         fi
 
-        if [[ "$EXIT_CODE" == "0" && "${{ steps.replay.outcome }}" == "failure" ]]; then
+        if [[ "$EXIT_CODE" == "0" ]] &&
+          [[ "${{ steps.replay.outcome }}" == "failure" ||
+            "${{ steps.cleanup_runtime.outcome }}" == "failure" ]]; then
           EXIT_CODE=1
         fi
 

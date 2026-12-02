@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import tempfile
@@ -9,6 +10,7 @@ import pytest
 ACTION_YAML = Path(__file__).parent.parent / "action.yaml"
 INSTALL_SCRIPT = Path(__file__).parent.parent / "scripts" / "install.sh"
 CONFIGURE_SCRIPT = Path(__file__).parent.parent / "scripts" / "configure.sh"
+RESTORE_SCRIPT = Path(__file__).parent.parent / "scripts" / "restore-runtime.sh"
 VERSION_SCRIPT = Path(__file__).parent.parent / "scripts" / "version.sh"
 
 
@@ -70,29 +72,39 @@ class TestProviderInstallInputs:
             in action_text
         )
 
-    def test_replay_outcome_reaches_final_status(self, tmp_path):
+    def test_teardown_outcomes_reach_final_status(self, tmp_path: Path) -> None:
         action = ACTION_YAML.read_text()
-        assert action.index("- name: Replay commits as signed") < action.index(
-            "- name: Determine final exit code"
+        assert (
+            action.index("- name: Replay commits as signed")
+            < action.index("- name: Restore OpenCode config and clean up runtime")
+            < action.index("- name: Determine final exit code")
         )
+        cleanup = action.split(
+            "- name: Restore OpenCode config and clean up runtime", 1
+        )[1].split("\n    - name:", 1)[0]
+        assert "id: cleanup_runtime" in cleanup
+        assert "if: always()" in cleanup
         step = action.split("- name: Determine final exit code", 1)[1]
         script = textwrap.dedent(
             step.split("run: |\n", 1)[1].split("\n    - name:", 1)[0]
         )
         cases = [
-            ("0", "", "success", "0"),
-            ("0", "", "failure", "1"),
-            ("0", "1", "skipped", "1"),
-            ("0", "0", "skipped", "0"),
-            ("1", "", "skipped", "1"),
+            ("0", "", "success", "success", "0"),
+            ("0", "", "failure", "success", "1"),
+            ("0", "", "success", "failure", "1"),
+            ("0", "1", "skipped", "success", "1"),
+            ("0", "0", "skipped", "success", "0"),
+            ("1", "", "skipped", "failure", "1"),
+            ("", "", "skipped", "success", ""),
         ]
-        for agent, review, replay, expected in cases:
+        for agent, review, replay, cleanup_outcome, expected in cases:
             rendered = script
             for expression, value in [
                 ("steps.review_baseline.outputs.skip", "false"),
                 ("steps.agent.outputs.exit_code", agent),
                 ("steps.review_output.outputs.exit_code", review),
                 ("steps.replay.outcome", replay),
+                ("steps.cleanup_runtime.outcome", cleanup_outcome),
             ]:
                 rendered = rendered.replace("${{ " + expression + " }}", value)
             output = tmp_path / "output"
@@ -399,3 +411,138 @@ class TestProviderInstallInputs:
             canonical_file = config_dir / "oh-my-openagent.json"
             assert "disabled_skills" in canonical_file.read_text()
             assert "disabled_skills" not in legacy_file.read_text()
+
+    def test_configure_freezes_prepopulated_runtime(self, tmp_path):
+        home = tmp_path / "home"
+        config_dir = home / ".config" / "opencode"
+        runtime = config_dir / "runtime-test"
+        (runtime / "node_modules").mkdir(parents=True)
+        binary_dir = home / ".opencode"
+        binary_dir.mkdir()
+        (home / ".omo").mkdir()
+        (home / ".omo/omo.jsonc").write_text('{"[opencode]": {}}')
+        (config_dir / "opencode.json").write_text(
+            '{"plugin":["file:///local/plugin.js"]}'
+        )
+        try:
+            result = subprocess.run(
+                ["bash", str(CONFIGURE_SCRIPT)],
+                check=False,
+                text=True,
+                capture_output=True,
+                env={
+                    **os.environ,
+                    "HOME": str(home),
+                    "AUTH_JSON": "{}",
+                    "ACTION_PATH": str(ACTION_YAML.parent),
+                    "OH_MY_OPENCODE_VERSION": "v5.1.90",
+                    "DOBBYPHUS_RUNTIME_DIR": str(runtime),
+                },
+            )
+            assert result.returncode == 0, result.stderr
+            for directory in [config_dir, binary_dir]:
+                assert (
+                    directory / "node_modules"
+                ).resolve() == runtime / "node_modules"
+                if os.geteuid() == 0:
+                    assert "::warning::" in result.stderr
+                    assert os.access(directory, os.W_OK)
+                else:
+                    assert directory.stat().st_mode & 0o222 == 0
+            if os.geteuid() != 0:
+                assert (config_dir / "opencode.json").stat().st_mode & 0o222 == 0
+        finally:
+            for directory in [config_dir, binary_dir]:
+                directory.chmod(0o755)
+                for path in directory.glob("*.json"):
+                    path.chmod(0o644)
+
+
+class TestRuntimeInstall:
+    @pytest.fixture
+    def install_env(self, tmp_path: Path) -> dict[str, str]:
+        bin_dir = tmp_path / ".opencode/bin"
+        bin_dir.mkdir(parents=True)
+        for name, body in {
+            "opencode": "echo 1.19.6",
+            "tmux": "exit 0",
+            "bun": (
+                'if [[ "$1" == add ]]; then\n'
+                '  [[ -f "$3/package.json" ]] || exit 1\n'
+                '  mkdir -p "$3/node_modules"\n'
+                "fi"
+            ),
+        }.items():
+            path = bin_dir / name
+            path.write_text(f"#!/bin/bash\n{body}\n")
+            path.chmod(0o755)
+        env = {
+            **os.environ,
+            "HOME": str(tmp_path),
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "ACTION_PATH": str(ACTION_YAML.parent),
+            "AUTH_JSON": "{}",
+            "OPENCODE_VERSION": "v1.19.6",
+            "OH_MY_OPENCODE_VERSION": "v5.1.90",
+            "GITHUB_PATH": str(tmp_path / "github-path"),
+            "GITHUB_ENV": str(tmp_path / "github-env"),
+        }
+        env.pop("DOBBYPHUS_RUNTIME_DIR", None)
+        env.pop("CONFIG_JSON", None)
+        return env
+
+    def test_cleanup_removes_snapshot_before_next_install(
+        self, tmp_path: Path, install_env: dict[str, str]
+    ) -> None:
+        config = tmp_path / ".config/opencode/opencode.json"
+        config.parent.mkdir(parents=True)
+        specs = ["oh-my-openagent@5.1.90"]
+        config.write_text(json.dumps({"plugin": specs}))
+        omo_config = tmp_path / ".omo/omo.jsonc"
+        omo_config.parent.mkdir()
+        omo_config.write_text('{"[opencode]": {}}')
+        env_file = Path(install_env["GITHUB_ENV"])
+
+        def install_and_configure() -> dict[str, str]:
+            env_file.write_text("")
+            subprocess.run([INSTALL_SCRIPT], env=install_env, check=True)
+            key, runtime = env_file.read_text().strip().split("=", 1)
+            runtime_env = {**install_env, key: runtime}
+            subprocess.run([CONFIGURE_SCRIPT], env=runtime_env, check=True)
+            return runtime_env
+
+        runtime_env = install_and_configure()
+        subprocess.run([RESTORE_SCRIPT, "--cleanup"], env=runtime_env, check=True)
+
+        # Configure without the marker follows the older action's path.
+        local_plugin = tmp_path / "my-plugin.js"
+        local_plugin.touch()
+        specs.append(local_plugin.as_uri())
+        # Native OpenCode startup can initialize its own package in the parent.
+        config.with_name("package.json").write_text("{}")
+        subprocess.run(
+            [CONFIGURE_SCRIPT],
+            env={**install_env, "CONFIG_JSON": json.dumps({"plugin": specs})},
+            check=True,
+        )
+        assert json.loads(config.read_text())["plugin"] == specs
+
+        runtime_env = install_and_configure()
+        try:
+            assert local_plugin.as_uri() in json.loads(config.read_text())["plugin"]
+        finally:
+            subprocess.run([RESTORE_SCRIPT, "--cleanup"], env=runtime_env, check=True)
+
+    def test_failed_initial_add_can_be_cleaned_up(
+        self, tmp_path: Path, install_env: dict[str, str]
+    ) -> None:
+        bun = tmp_path / ".opencode/bin/bun"
+        bun.write_text('#!/bin/bash\nmkdir -p "$3/node_modules"\nexit 42\n')
+        result = subprocess.run([INSTALL_SCRIPT], env=install_env, check=False)
+        assert result.returncode == 42
+        key, runtime = Path(install_env["GITHUB_ENV"]).read_text().strip().split("=", 1)
+        assert (Path(runtime) / "node_modules").is_dir()
+        subprocess.run(
+            [RESTORE_SCRIPT, "--cleanup"], env={**install_env, key: runtime}, check=True
+        )
+        assert not Path(runtime).exists()

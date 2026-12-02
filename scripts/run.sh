@@ -5,6 +5,9 @@ ACTION_PATH="${ACTION_PATH:-.}"
 PROMPT_PATH="${PROMPT_PATH:-.github/prompts}"
 OMO_FILE="$HOME/.config/opencode/oh-my-openagent.json"
 OPENCODE_FILE="$HOME/.config/opencode/opencode.json"
+if [[ -f "$HOME/.config/opencode/dobbyphus-plugins.json" ]]; then
+  OPENCODE_FILE="$HOME/.config/opencode/dobbyphus-plugins.json"
+fi
 OMO_PACKAGE=""
 if [[ -f "$OPENCODE_FILE" ]]; then
   OMO_PACKAGE=$(jq -r '
@@ -57,9 +60,21 @@ fi
 
 if [[ -n "$PROMPT_APPEND" ]]; then
   if [[ -f "$OMO_FILE" ]]; then
+    OMO_DIR=$(dirname "$OMO_FILE")
+    REFREEZE=false
+    if [[ -n "${DOBBYPHUS_RUNTIME_DIR:-}" && ! -w "$OMO_DIR" ]]; then
+      chmod u+w "$OMO_DIR" "$OMO_FILE" || exit 1
+      REFREEZE=true
+    fi
+    APPEND_STATUS=0
     jq --arg append "$PROMPT_APPEND" \
       '.agents.sisyphus = ((.agents.sisyphus // {}) + {prompt_append: $append})' \
-      "$OMO_FILE" > "${OMO_FILE}.tmp" && mv "${OMO_FILE}.tmp" "$OMO_FILE"
+      "$OMO_FILE" > "${OMO_FILE}.tmp" && mv "${OMO_FILE}.tmp" "$OMO_FILE" || APPEND_STATUS=$?
+    (( APPEND_STATUS == 0 )) || rm -f "${OMO_FILE}.tmp"
+    if [[ "$REFREEZE" == "true" ]]; then
+      chmod a-w "$OMO_DIR" "$OMO_FILE" || exit 1
+    fi
+    (( APPEND_STATUS == 0 )) || exit "$APPEND_STATUS"
   fi
 fi
 

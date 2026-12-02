@@ -462,3 +462,83 @@ class TestMainOmo5Config:
 
         assert result.returncode == 1
         assert "omo.jsonc" in result.stderr
+
+
+class TestPreinstallPlugins:
+    def test_plugins_use_preinstalled_packages(self, tmp_path, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            config.subprocess, "run", lambda command, **kwargs: calls.append(command)
+        )
+        original = {
+            "plugin": [
+                "oh-my-openagent@5.1.90",
+                ["@scope/plugin@>=1 <2 || ^3", {"option": True}],
+                "@scope/unpinned",
+                "untagged",
+                "file:///local/plugin.js",
+            ]
+        }
+        result = config.preinstall_plugins(original, tmp_path)
+        assert result["plugin"] == [
+            (tmp_path / "node_modules/oh-my-openagent").as_uri(),
+            [(tmp_path / "node_modules/@scope/plugin").as_uri(), {"option": True}],
+            (tmp_path / "node_modules/@scope/unpinned").as_uri(),
+            (tmp_path / "node_modules/untagged").as_uri(),
+            "file:///local/plugin.js",
+        ]
+        command = calls[0]
+        assert "--ignore-scripts" in command
+        assert command[command.index("--cache-dir") + 1] == str(tmp_path / "cache")
+        assert command[command.index("--") + 1 :] == [
+            "oh-my-openagent@5.1.90",
+            "@scope/plugin@>=1 <2 || ^3",
+            "@scope/unpinned",
+            "untagged",
+        ]
+        assert original["plugin"][0] == "oh-my-openagent@5.1.90"
+
+    def test_non_registry_plugins_keep_their_specs(self, tmp_path, monkeypatch):
+        def unexpected_install(*args, **kwargs):
+            raise AssertionError("Non-registry plugins should use OpenCode's loader")
+
+        monkeypatch.setattr(config.subprocess, "run", unexpected_install)
+        original = {
+            "plugin": [
+                "github:jonschlinkert/is-number",
+                "owner/plugin#main",
+                "git@github.com:owner/plugin.git",
+                "https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz",
+                "plugin@https://example.com/plugin.tgz",
+                "plugin.tgz",
+                "plugin@local.tgz",
+                "npm:is-number@7.0.0",
+                "oh-my-openagent@npm:@scope/plugin@latest",
+                "file:///local/plugin.js",
+                "./plugin.js",
+                "../plugin.js",
+                "/local/plugin.js",
+                ["plugin@file:./plugin", {"option": True}],
+            ]
+        }
+        assert config.preinstall_plugins(original, tmp_path) == original
+        assert pin_omo_plugin(original, "v2.0.0") == original
+
+    def test_plugin_specs_round_trip_across_versions(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("HOME", str(tmp_path))
+        directory = tmp_path / ".config/opencode"
+        directory.mkdir(parents=True)
+        target = directory / "opencode.json"
+        original = {"plugin": ["oh-my-openagent@1.0.0"], "model": "keep/model"}
+        updated = pin_omo_plugin(original, "v2.0.0")
+        (directory / "dobbyphus-plugins.json").write_text(
+            json.dumps({"plugin": updated["plugin"]})
+        )
+        target.write_text(
+            json.dumps({**updated, "plugin": ["file:///new-runtime/plugin"]})
+        )
+        config.restore_plugin_specs()
+        assert json.loads(target.read_text()) == {
+            "plugin": ["oh-my-openagent@2.0.0"],
+            "model": "keep/model",
+        }

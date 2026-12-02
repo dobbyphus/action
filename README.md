@@ -121,6 +121,17 @@ The action handles everything in a single step:
 2. **Run**: Executes the AI agent with the configured prompt
 3. **Teardown**: Replays commits as signed, creates PRs, updates reaction to 👍 or 😕
 
+### Runtime dependency warm-up
+
+The action preinstalls registry npm plugins and freezes its generated global OpenCode
+config directories before startup. Jobs running as root, or on filesystems where
+that freeze is ineffective, keep writable config and emit a warning. Custom
+`XDG_CONFIG_HOME` values fall back to OpenCode's native dependency install.
+Concurrent action runs must use separate `HOME` directories. The existing
+180-second provider deadline still applies. Repository-local `.opencode`
+directories retain OpenCode's native dependency-install behavior and may still
+require a cold install.
+
 ### Modes
 
 The action supports two modes via the `mode` input:

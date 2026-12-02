@@ -2,6 +2,9 @@
 
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -169,20 +172,86 @@ def merge_configs(base: dict, override: dict) -> dict:
     return merged
 
 
+def registry_package_name(spec: str) -> str | None:
+    match = re.fullmatch(
+        r"((?:@[a-zA-Z0-9._-]+/)?[a-zA-Z0-9._-]+)"
+        r"(?:@([a-zA-Z0-9.+_~^<>=*| -]*))?",
+        spec,
+    )
+    if not match:
+        return None
+
+    name, version = match.groups()
+    # Bare tarball filenames and named tarball specs are local files in npm.
+    file_spec = version if version is not None else name
+    if name.startswith((".", "_")):
+        return None
+    if not file_spec.startswith("@") and (
+        file_spec.startswith(".")
+        or file_spec.lower().endswith((".tgz", ".tar.gz", ".tar"))
+    ):
+        return None
+    return name
+
+
 def pin_omo_plugin(config: dict, version: str | None) -> dict:
     if not version or not isinstance(config.get("plugin"), list):
         return config
 
-    pinned = config.copy()
+    pinned_plugins = []
     package_version = version.removeprefix("v")
-    pinned["plugin"] = [
-        f"{entry.split('@', 1)[0]}@{package_version}"
-        if isinstance(entry, str)
-        and entry.split("@", 1)[0] in {"oh-my-opencode", "oh-my-openagent"}
-        else entry
-        for entry in config["plugin"]
-    ]
-    return pinned
+    for entry in config["plugin"]:
+        name = registry_package_name(entry) if isinstance(entry, str) else None
+        if name in {"oh-my-opencode", "oh-my-openagent"}:
+            entry = f"{name}@{package_version}"
+        pinned_plugins.append(entry)
+    return {**config, "plugin": pinned_plugins}
+
+
+def restore_plugin_specs() -> None:
+    directory = Path.home() / ".config" / "opencode"
+    target = directory / "opencode.json"
+    source = directory / "dobbyphus-plugins.json"
+    if not target.exists() or not source.exists():
+        return
+    config = read_json_object(target)
+    config["plugin"] = read_json_object(source)["plugin"]
+    target.write_text(json.dumps(config, indent=2))
+
+
+def preinstall_plugins(config: dict, runtime_dir: Path) -> dict:
+    plugins = config.get("plugin", [])
+    specs = [entry if isinstance(entry, str) else entry[0] for entry in plugins]
+    names = [registry_package_name(spec) for spec in specs]
+    packages = [spec for spec, name in zip(specs, names) if name is not None]
+    if packages:
+        cache = runtime_dir / "cache"
+        try:
+            subprocess.run(
+                [
+                    "bun",
+                    "add",
+                    "--cwd",
+                    str(runtime_dir),
+                    "--exact",
+                    "--ignore-scripts",
+                    "--cache-dir",
+                    str(cache),
+                    "--",
+                    *packages,
+                ],
+                check=True,
+            )
+        finally:
+            if cache.exists():
+                shutil.rmtree(cache)
+    localized = []
+    for entry, name in zip(plugins, names):
+        if name is not None:
+            local = (runtime_dir / "node_modules" / name).as_uri()
+            entry = local if isinstance(entry, str) else [local, *entry[1:]]
+        localized.append(entry)
+    return {**config, "plugin": localized}
 
 
 def main():
@@ -265,7 +334,17 @@ def main():
         merged_config = merge_configs(merged_config, {"model": primary_override})
     if override_config:
         merged_config = merge_configs(merged_config, override_config)
-    config_file.write_text(json.dumps(merged_config, indent=2))
+    runtime_dir = os.environ.get("DOBBYPHUS_RUNTIME_DIR")
+    if runtime_dir:
+        (config_dir / "dobbyphus-plugins.json").write_text(
+            json.dumps({"plugin": merged_config.get("plugin", [])}, indent=2)
+        )
+    runtime_config = (
+        preinstall_plugins(merged_config, Path(runtime_dir))
+        if runtime_dir
+        else merged_config
+    )
+    config_file.write_text(json.dumps(runtime_config, indent=2))
 
     omo5 = (omo_config.omo_major_version(omo_version) or 0) >= 5
     plugins = merged_config.get("plugin", [])
@@ -326,4 +405,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--restore-plugins"]:
+        restore_plugin_specs()
+    else:
+        main()

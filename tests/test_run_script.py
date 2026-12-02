@@ -122,11 +122,13 @@ class TestRunScript:
             ),
         ],
     )
+    @pytest.mark.parametrize("frozen", [False, True])
     def test_prompt_append_preserves_sisyphus_model(
         self,
         omo_filename,
         plugin,
         stale_filename,
+        frozen,
     ):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmppath = Path(tmpdir)
@@ -135,7 +137,11 @@ class TestRunScript:
 
             fake_opencode = fake_bin / "opencode"
             fake_opencode.write_text(
-                "#!/bin/bash\nprintf 'fake opencode %s\\n' \"$*\"\n"
+                "#!/bin/bash\n"
+                'if [[ -n "${DOBBYPHUS_RUNTIME_DIR:-}" && "$EUID" != 0 ]]; then\n'
+                '  [[ ! -w "$HOME/.config/opencode" && ! -w "$EXPECTED_OMO_FILE" ]] || exit 42\n'
+                "fi\n"
+                "printf 'fake opencode %s\\n' \"$*\"\n"
             )
             fake_opencode.chmod(0o755)
 
@@ -162,6 +168,27 @@ class TestRunScript:
                     '{"agents": {"sisyphus": {"model": "stale/model"}}}'
                 )
 
+            runtime = omo_dir / "runtime-test"
+            if frozen:
+                (runtime / "node_modules").mkdir(parents=True)
+                (home / ".opencode").mkdir()
+                fake_bun = fake_bin / "bun"
+                fake_bun.write_text("#!/bin/bash\nexit 0\n")
+                fake_bun.chmod(0o755)
+                subprocess.run(
+                    ["bash", str(ACTION_PATH / "scripts/configure.sh")],
+                    check=True,
+                    capture_output=True,
+                    env={
+                        **os.environ,
+                        "HOME": str(home),
+                        "AUTH_JSON": "{}",
+                        "ACTION_PATH": str(ACTION_PATH),
+                        "OH_MY_OPENCODE_VERSION": plugin.rsplit("@", 1)[1],
+                        "DOBBYPHUS_RUNTIME_DIR": str(runtime),
+                        "PATH": f"{fake_bin}:{os.environ['PATH']}",
+                    },
+                )
             result = subprocess.run(
                 ["bash", str(RUN_SCRIPT)],
                 check=True,
@@ -171,6 +198,9 @@ class TestRunScript:
                     **os.environ,
                     "ACTION_PATH": str(ACTION_PATH),
                     "HOME": str(home),
+                    "DOBBYPHUS_RUNTIME_DIR": str(runtime) if frozen else "",
+                    "EXPECTED_OMO_FILE": str(omo_file),
+                    "OH_MY_OPENCODE_VERSION": plugin.rsplit("@", 1)[1],
                     "PROMPT": "Reply with the single word OK.",
                     "PROMPT_VARS": "{}",
                     "FORMAT_OUTPUT": "false",
@@ -178,6 +208,9 @@ class TestRunScript:
                 },
             )
 
+            if frozen and os.geteuid() != 0:
+                assert not os.access(omo_dir, os.W_OK)
+                assert not os.access(omo_file, os.W_OK)
             data = json.loads(omo_file.read_text())
             assert (
                 data["agents"]["sisyphus"]["model"] == "github-copilot/claude-opus-4.6"

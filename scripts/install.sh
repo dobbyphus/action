@@ -107,7 +107,21 @@ export PATH="$HOME/.opencode/bin:$PATH"
 echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
 
 OMO_VERSION="${OH_MY_OPENCODE_VERSION:-latest}"
-env -u GH_TOKEN bunx "oh-my-opencode@${OMO_VERSION#v}" install \
+CONFIG_DIR="$HOME/.config/opencode"
+mkdir -p "$CONFIG_DIR"
+shopt -s nullglob
+"$(dirname "$0")/restore-runtime.sh"
+RUNTIME_DIR=$(mktemp -d "$CONFIG_DIR/runtime.XXXXXX")
+echo "DOBBYPHUS_RUNTIME_DIR=$RUNTIME_DIR" >> "$GITHUB_ENV"
+# Keep Bun from using a package.json written by OpenCode in the parent directory.
+printf '{}\n' > "$RUNTIME_DIR/package.json"
+# Never execute restored package contents; Bun verifies fresh tarball downloads.
+trap 'rm -rf "$RUNTIME_DIR/cache"' EXIT
+env -u GH_TOKEN bun add --cwd "$RUNTIME_DIR" --exact --ignore-scripts \
+  --cache-dir "$RUNTIME_DIR/cache" \
+  "oh-my-opencode@${OMO_VERSION#v}" "@opencode-ai/plugin@${OPENCODE_VERSION#v}"
+
+env -u GH_TOKEN bun "$RUNTIME_DIR/node_modules/.bin/oh-my-opencode" install \
   --no-tui \
   --claude="${PROVIDER_ANTHROPIC:-max20}" \
   --openai="${PROVIDER_OPENAI:-no}" \
@@ -117,6 +131,12 @@ env -u GH_TOKEN bunx "oh-my-opencode@${OMO_VERSION#v}" install \
   --zai-coding-plan="${PROVIDER_ZAI_CODING_PLAN:-no}" \
   --kimi-for-coding="${PROVIDER_KIMI_FOR_CODING:-no}" \
   --opencode-go="${PROVIDER_OPENCODE_GO:-no}"
+
+for old_runtime in "$CONFIG_DIR"/runtime.*; do
+  if [[ -d "$old_runtime" && "$old_runtime" != "$RUNTIME_DIR" ]]; then
+    rm -rf "$old_runtime"
+  fi
+done
 
 echo "OpenCode version: $(opencode --version)"
 echo "oh-my-opencode version: ${OMO_VERSION#v}"
