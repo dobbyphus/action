@@ -6,13 +6,16 @@ state=$(mktemp -d)
 cleanup() {
   docker rm -f "$name" "$name-proxy" >/dev/null 2>&1 || true
   docker network rm "$name-net" >/dev/null 2>&1 || true
+  chmod -R u+rwX "$state" 2>/dev/null || true
   rm -rf "$state"
 }
 trap cleanup EXIT
 docker create --name "$name" "$image" >/dev/null
-docker cp "$name:/opt/lambdaphus/templates/." "$state"
+# Defer restoring read-only directory modes until their children are extracted.
+docker cp "$name:/opt/lambdaphus/templates/." - |
+  tar --no-same-owner --delay-directory-restore -xf - -C "$state"
 docker rm "$name" >/dev/null
-chmod -R a+rX "$state"
+chmod -R u+rwX,a+rX "$state"
 docker network create --internal "$name-net" >/dev/null
 docker run -d --name "$name-proxy" --platform linux/amd64 --read-only \
   --network bridge -v "$(pwd)/runtime/proxy.py:/proxy.py:ro" \
