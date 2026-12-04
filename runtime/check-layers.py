@@ -29,8 +29,14 @@ with tempfile.TemporaryFile() as saved:
                 for item in layer:
                     if item.name.rsplit("/", 1)[-1] in {"auth.json", ".env"}:
                         raise SystemExit(f"Forbidden layer file: {item.name}")
-                    if item.isfile() and patterns.search(
-                        layer.extractfile(item).read()
-                    ):
-                        raise SystemExit(f"Forbidden layer content: {item.name}")
+                    if item.isfile():
+                        data = layer.extractfile(item).read()
+                        if item.name == "usr/share/perl/5.36.0/CPAN.pm":
+                            # CPAN's public manual documents a local mirror example.
+                            data = data.replace(
+                                b"  o conf urllist unshift http://cpan.dev.local/CPAN\n",
+                                b"  o conf urllist unshift http://example.invalid/CPAN\n",
+                            )
+                        if patterns.search(data):
+                            raise SystemExit(f"Forbidden layer content: {item.name}")
 print(f"Layer content check passed: {len(layers)} layers")
