@@ -1,0 +1,6 @@
+*
+!Dockerfile
+!manifest.json
+!package.json
+!bun.lock
+!build.sh
