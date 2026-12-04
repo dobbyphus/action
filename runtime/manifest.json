@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "abi": "lambdaphus-v1",
+  "platform": "linux/amd64",
+  "cpu": "x64-baseline",
+  "base": "debian:bookworm-slim@sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f",
+  "snapshot": "20261201T000000Z",
+  "packages": [
+    "bash",
+    "ca-certificates",
+    "coreutils",
+    "curl",
+    "git",
+    "gh",
+    "jq",
+    "python3",
+    "ripgrep",
+    "tmux",
+    "unzip",
+    "tini"
+  ],
+  "bun": {
+    "version": "1.4.5",
+    "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-baseline.zip",
+    "sha256": "dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463"
+  },
+  "opencode": {
+    "version": "1.19.6",
+    "url": "https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-linux-x64-baseline.tar.gz",
+    "sha256": "8443113b3f3dfebf8b0fa91c4377e5519a62b9231732d9344a5df001e4a852b3"
+  },
+  "omo": "5.1.92",
+  "providers": {
+    "claude": "max20",
+    "openai": "yes"
+  },
+  "lock_sha256": "a67d4dda0e96cdf27bf3b1ce04109720bbd1227685775d42a013c64d4440190b"
+}
