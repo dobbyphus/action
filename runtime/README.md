@@ -5,6 +5,11 @@ The build uses only the allowlisted runtime context, verifies the binary and loc
 hashes, installs the frozen graph without lifecycle scripts, and generates the
 Anthropic max20/OpenAI profile without credentials. APT uses signed, dated Debian
 and security snapshots. The image contains `os-packages.tsv` and `inputs.sha256`.
+The trusted `system` stage contains only that pinned base and signed snapshot
+packages. The scanner verifies that its layer IDs are the runtime image's exact
+prefix, then scans every additional layer, including subsequently deleted files.
+Distro documentation/binaries are outside this secret scan; added runtime inputs,
+dependencies, templates, credentials and image metadata remain checked.
 
 The smoke uses a fresh non-root HOME, read-only root/config/dependencies, a
 240-second deadline, and an isolated network with a metadata-only egress proxy.

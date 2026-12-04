@@ -1,5 +1,5 @@
 ARG BASE
-FROM ${BASE}
+FROM ${BASE} AS system
 LABEL org.opencontainers.image.source="https://github.com/dobbyphus/action"
 ARG SNAPSHOT
 ARG PACKAGES
@@ -9,6 +9,7 @@ RUN rm -f /etc/apt/sources.list.d/* \
  && apt-get update \
  && apt-get install -y --no-install-recommends $PACKAGES \
  && rm -rf /var/lib/apt/lists/*
+FROM system AS runtime
 WORKDIR /opt/lambdaphus
 COPY manifest.json package.json bun.lock build.sh ./
 ENV PATH="/opt/lambdaphus/bin:/opt/lambdaphus/node_modules/.bin:$PATH" \
