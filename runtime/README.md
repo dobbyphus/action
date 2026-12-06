@@ -13,6 +13,8 @@ dependencies, templates, credentials and image metadata remain checked.
 
 The smoke uses a fresh non-root HOME, read-only root/config/dependencies, a
 240-second deadline, and an isolated network with a metadata-only egress proxy.
+The image opts out of telemetry and disables OpenCode catalogue refreshes, using
+its bundled model snapshot; the egress allowlist remains metadata-only.
 Synthetic provider keys exercise health, provider discovery, session creation and
 OMO provider caches; they do not qualify real inference or a consumer verdict.
 Those checks belong to the subsequent integration/canary PRs.

@@ -13,7 +13,9 @@ FROM system AS runtime
 WORKDIR /opt/lambdaphus
 COPY manifest.json package.json bun.lock build.sh ./
 ENV PATH="/opt/lambdaphus/bin:/opt/lambdaphus/node_modules/.bin:$PATH" \
-    OH_MY_OPENCODE_FORCE_BASELINE=1
+    OH_MY_OPENCODE_FORCE_BASELINE=1 \
+    DO_NOT_TRACK=1 \
+    OPENCODE_DISABLE_MODELS_FETCH=1
 RUN bash build.sh && rm build.sh
 USER 10001:10001
 ENTRYPOINT ["/usr/bin/tini", "--"]
