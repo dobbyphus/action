@@ -10,9 +10,12 @@ class Proxy(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 
+    def send_error(self, code, message=None, explain=None):
+        print("DENIED", getattr(self, "path", "").split("?", 1)[0], flush=True)
+        super().send_error(code, message, explain)
+
     def do_CONNECT(self):
         if self.path != "models.dev:443":
-            print("DENIED", self.path, flush=True)
             self.send_error(403)
             return
         print("ALLOWED", self.path, flush=True)
@@ -33,8 +36,8 @@ class Proxy(http.server.BaseHTTPRequestHandler):
                     ).sendall(data)
 
     def do_GET(self):
-        print("DENIED", self.path.split("?", 1)[0], flush=True)
         self.send_error(403)
 
 
-http.server.ThreadingHTTPServer(("0.0.0.0", 8080), Proxy).serve_forever()
+if __name__ == "__main__":
+    http.server.ThreadingHTTPServer(("0.0.0.0", 8080), Proxy).serve_forever()
