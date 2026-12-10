@@ -133,10 +133,10 @@ EOF
 )"
 ```
 
-If there are zero blockers, approve:
+If there are zero blockers, post a comment review:
 
 ```bash
-gh pr review {{ pr_number }} --approve --body "$(cat <<'EOF'
+gh pr review {{ pr_number }} --comment --body "$(cat <<'EOF'
 ## Code Review
 
 ### Summary
@@ -146,11 +146,13 @@ No blocking issues found.
 [List NON-BLOCKER issues, or "No issues found"]
 
 ### Verdict
-APPROVE
+COMMENT
 EOF
 )"
 ```
 
-If GitHub rejects `--approve` or `--request-changes` (for example, because the
+Never approve a PR. Human reviewers provide approvals.
+
+If GitHub rejects `--request-changes` (for example, because the
 PR was authored by this same bot), submit the identical body with `--comment`
 instead so a review is still posted.

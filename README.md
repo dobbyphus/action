@@ -147,8 +147,9 @@ the `mode` input, even a custom mode such as `triage`. For other events, an
 explicit `@bot review` command takes precedence over `mode`; otherwise the
 action uses the supplied mode, defaulting to `agent`.
 
-Review mode skips a PR head that `bot_login` already approved or requested
-changes on, before installing or running the agent, and sets the
+Review mode skips a PR head where `bot_login` already requested changes,
+posted a passing COMMENT containing `No blocking issues found.`, or left a
+historical approval, before installing or running the agent, and sets the
 `review_skipped` output to `true`. Set `force_review: true` to review that
 head again. To keep two triggers from reviewing one head in parallel, put the
 job in a per-PR `concurrency` group without `cancel-in-progress`; the queued
@@ -172,12 +173,17 @@ prompts have to explicitly override the `background_output` tool's own
 instruction to wait for a `<system-reminder>` before collecting, because in a
 one-shot run that notification never arrives.
 
-Review output is deterministic. A run submits exactly one review: any `BLOCKER`
-finding means `--request-changes`, otherwise `--approve` with the body phrase
-`No blocking issues found.` If GitHub rejects approve or request-changes, for
-example on a PR the bot authored itself, since GitHub forbids self-approval,
-the review prompt directs the agent to resubmit the same body with `--comment`
-so a review is still posted.
+The bundled review prompt submits exactly one review: any `BLOCKER` finding
+means `--request-changes`, otherwise `--comment` with the body phrase
+`No blocking issues found.` If GitHub rejects request-changes on a PR authored
+by the bot, the prompt falls back to `--comment`. The bot must never approve.
+
+There is no approval-event input or approval mode. Custom `prompt`,
+`prompt_path`, and `prompt_vars` can replace bundled instructions; prompts
+are not a permission boundary. Callers must give the model a token with
+`pull-requests: read` to prevent approvals, including in agent mode. To post
+reviews, collect a verdict from the read-only model and use a separate job
+without a model or checkout to map pass to COMMENT and block to REQUEST_CHANGES.
 
 ### Trigger Conditions
 

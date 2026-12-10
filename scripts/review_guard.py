@@ -14,7 +14,13 @@ def has_formal_review(reviews: list[dict], bot_login: str, head_sha: str) -> boo
         if (
             isinstance(user, dict)
             and user.get("login") == bot_login
-            and review.get("state") in FORMAL_STATES
+            and (
+                review.get("state") in FORMAL_STATES
+                or (
+                    review.get("state") == "COMMENTED"
+                    and "No blocking issues found." in (review.get("body") or "")
+                )
+            )
             and review.get("commit_id") == head_sha
         ):
             return True

@@ -178,8 +178,8 @@ inputs:
     default: "false"
   force_review:
     description: >-
-      Review even when bot_login already approved or requested changes on
-      the current PR head
+      Review even when bot_login already posted a passing comment, requested
+      changes or historically approved the current PR head
     required: false
     default: "false"
   verify_review:

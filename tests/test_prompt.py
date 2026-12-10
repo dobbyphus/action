@@ -149,7 +149,8 @@ class TestGitHubActionPromptGuidance:
         output = review_prompt.split("## Output\n", 1)[1]
 
         assert "--request-changes" in output
-        assert "--approve" in output
+        assert "--approve" not in output
         assert "--comment" in output
+        assert "Human reviewers provide approvals." in output
         assert "exactly one" in output
         assert "No blocking issues found." in review_prompt
