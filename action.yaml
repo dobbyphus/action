@@ -176,10 +176,13 @@ inputs:
       GitHub debug reruns enable this automatically
     required: false
     default: "false"
+  approve:
+    description: Approve passing reviews; false posts COMMENT and prohibits approval
+    required: false
+    default: "true"
   force_review:
     description: >-
-      Review even when bot_login already approved or requested changes on
-      the current PR head
+      Review even when bot_login already reviewed the current PR head
     required: false
     default: "false"
   verify_review:
@@ -537,6 +540,7 @@ runs:
         GH_TOKEN: ${{ inputs.github_token }}
         BOT_LOGIN: ${{ steps.actor.outputs.login }}
         INPUT_FORCE_REVIEW: ${{ inputs.force_review }}
+        APPROVE: ${{ inputs.approve }}
         NUM: ${{ steps.context.outputs.number }}
       run: |
         REVIEWS_BEFORE="$RUNNER_TEMP/reviews-before.json"
@@ -549,7 +553,7 @@ runs:
           HEAD_SHA=$(gh pr view "$NUM" --repo "${{ github.repository }}" \
             --json headRefOid --jq .headRefOid)
           SKIP=$(python3 "${{ github.action_path }}/scripts/review_guard.py" \
-            "$BOT_LOGIN" "$HEAD_SHA" "$REVIEWS_BEFORE")
+            "$BOT_LOGIN" "$HEAD_SHA" "$REVIEWS_BEFORE" "$APPROVE")
         fi
         if [[ "$SKIP" == "true" ]]; then
           echo "::notice::$BOT_LOGIN already reviewed $HEAD_SHA; skipping."
@@ -663,6 +667,7 @@ runs:
       env:
         ACTION_PATH: ${{ github.action_path }}
         MODE: ${{ steps.mode.outputs.value }}
+        APPROVE: ${{ inputs.approve }}
         OH_MY_OPENCODE_VERSION: ${{ steps.version.outputs.oh_my_opencode }}
         PROMPT_PATH: ${{ inputs.prompt_path }}
         PROMPT_VARS: ${{ steps.vars.outputs.json }}
