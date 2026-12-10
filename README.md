@@ -110,6 +110,7 @@ See [`examples/agent.yaml`](./examples/agent.yaml) for a complete workflow with 
 | `skill_enable_frontend_ui_ux` | `false` | Enable frontend-ui-ux builtin skill (true/false) |
 | `format_output` | `true` | Format output with collapsible sections for GitHub Actions logs |
 | `opencode_print_logs` | `false` | Include raw opencode runtime logs (`--print-logs`) in agent runs. GitHub debug reruns also enable this automatically. |
+| `approve` | `true` | Approve passing reviews; `false` posts COMMENT and prohibits approval |
 | `force_review` | `false` | Review even when `bot_login` already approved or requested changes on the current PR head |
 | `verify_review` | `true` | Fail review runs that post no new review from `bot_login`. Set to `false` when the calling workflow posts the review itself. |
 
@@ -147,9 +148,9 @@ the `mode` input, even a custom mode such as `triage`. For other events, an
 explicit `@bot review` command takes precedence over `mode`; otherwise the
 action uses the supplied mode, defaulting to `agent`.
 
-Review mode skips a PR head where `bot_login` already requested changes,
-posted a passing COMMENT containing `No blocking issues found.`, or left a
-historical approval, before installing or running the agent, and sets the
+Review mode skips a PR head where `bot_login` already approved or requested
+changes. With `approve: false`, it also recognizes a passing COMMENT containing
+`No blocking issues found.` before installing or running the agent and sets the
 `review_skipped` output to `true`. Set `force_review: true` to review that
 head again. To keep two triggers from reviewing one head in parallel, put the
 job in a per-PR `concurrency` group without `cancel-in-progress`; the queued
@@ -174,16 +175,18 @@ instruction to wait for a `<system-reminder>` before collecting, because in a
 one-shot run that notification never arrives.
 
 The bundled review prompt submits exactly one review: any `BLOCKER` finding
-means `--request-changes`, otherwise `--comment` with the body phrase
-`No blocking issues found.` If GitHub rejects request-changes on a PR authored
-by the bot, the prompt falls back to `--comment`. The bot must never approve.
+means `--request-changes`; otherwise `approve: true` (the default) uses
+`--approve` and `approve: false` uses `--comment`, with the body phrase
+`No blocking issues found.` If GitHub rejects the review, for example on a PR
+authored by the bot, the prompt falls back to `--comment`.
 
-There is no approval-event input or approval mode. Custom `prompt`,
-`prompt_path`, and `prompt_vars` can replace bundled instructions; prompts
-are not a permission boundary. Callers must give the model a token with
-`pull-requests: read` to prevent approvals, including in agent mode. To post
-reviews, collect a verdict from the read-only model and use a separate job
-without a model or checkout to map pass to COMMENT and block to REQUEST_CHANGES.
+Set `approve: false` in both agent and review calls to prohibit approval in the
+shared instructions, including requests from comments or custom prompts.
+Custom `prompt` and `prompt_path` can replace bundled instructions; prompts
+are not a permission boundary. Callers requiring human-only approvals must
+also give the model a token with `pull-requests: read`. To post reviews,
+collect a verdict from the read-only model and use a separate job without a
+model or checkout to map pass to COMMENT and block to REQUEST_CHANGES.
 
 ### Trigger Conditions
 

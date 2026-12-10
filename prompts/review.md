@@ -133,10 +133,10 @@ EOF
 )"
 ```
 
-If there are zero blockers, post a comment review:
+If there are zero blockers, submit a {{ passing_review_event }} review:
 
 ```bash
-gh pr review {{ pr_number }} --comment --body "$(cat <<'EOF'
+gh pr review {{ pr_number }} --{{ passing_review_flag }} --body "$(cat <<'EOF'
 ## Code Review
 
 ### Summary
@@ -146,13 +146,13 @@ No blocking issues found.
 [List NON-BLOCKER issues, or "No issues found"]
 
 ### Verdict
-COMMENT
+{{ passing_review_event }}
 EOF
 )"
 ```
 
-Never approve a PR. Human reviewers provide approvals.
+{{ approval_policy }}
 
-If GitHub rejects `--request-changes` (for example, because the
+If GitHub rejects `--{{ passing_review_flag }}` or `--request-changes` (for example, because the
 PR was authored by this same bot), submit the identical body with `--comment`
 instead so a review is still posted.
