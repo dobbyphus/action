@@ -6,4 +6,20 @@
     ':semanticCommits',
   ],
   dependencyDashboard: true,
+  customManagers: [
+    {
+      customType: 'regex',
+      managerFilePatterns: ['/^action\\.yaml$/'],
+      matchStrings: [
+        '# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+default: "(?<currentValue>[^"]+)"',
+      ],
+    },
+  ],
+  packageRules: [
+    {
+      matchManagers: ['custom.regex'],
+      matchDepNames: ['anomalyco/opencode'],
+      allowedVersions: '<2.0.0',
+    },
+  ],
 }
