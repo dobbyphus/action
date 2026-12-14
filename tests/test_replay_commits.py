@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
 import replay_commits
-from replay_commits import body_has_issue_reference, is_commit_signed
+from replay_commits import body_has_issue_reference, gh_api, is_commit_signed
 
 
 @pytest.fixture
@@ -77,6 +77,75 @@ class TestNewBranchOnly:
             "owner/repo", ["local"], "origin/feature"
         )
         assert replay["gh_api"].call_args.kwargs["method"] == "PATCH"
+
+
+@pytest.mark.parametrize("token", [None, "", "privileged-replay-marker"])
+def test_replay_token_selection(replay, monkeypatch, tmp_path, token):
+    monkeypatch.setenv("GH_TOKEN", "model-token-marker")
+    if token is None:
+        monkeypatch.delenv("REPLAY_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("REPLAY_TOKEN", token)
+    assert replay_commits.main() == 0
+
+    # Exercise the actual API subprocess boundary after token selection.
+    gh = tmp_path / "gh"
+    gh.write_text('#!/bin/sh\nprintf "%s" "$GH_TOKEN"\n')
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    assert gh_api("repos/owner/repo") == (token or "model-token-marker")
+
+
+@pytest.mark.parametrize("token", [None, "", "privileged-replay-marker"])
+@pytest.mark.parametrize("count", [1, 2])
+def test_pr_content_model_boundary(monkeypatch, tmp_path, token, count):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_TOKEN", "model-token-marker")
+    monkeypatch.setenv("GH_TOKEN", token or "model-token-marker")
+    if token is None:
+        monkeypatch.delenv("REPLAY_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("REPLAY_TOKEN", token)
+    opencode = tmp_path / "opencode"
+    opencode.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, re, sys\n"
+        "from pathlib import Path\n"
+        "env = {k: os.environ[k] for k in ('GH_TOKEN', 'GITHUB_TOKEN', 'REPLAY_TOKEN') if k in os.environ}\n"
+        "Path('pr-model-env.json').write_text(json.dumps(env))\n"
+        "paths = re.findall(r'to: (.+)', sys.argv[-1])\n"
+        "Path(paths[0]).write_text('AI title')\n"
+        "Path(paths[1]).write_text('AI body')\n"
+    )
+    opencode.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setattr(replay_commits, "get_commits", lambda _: ["commit"] * count)
+    monkeypatch.setattr(replay_commits, "get_commit_subject", lambda _: "subject")
+    monkeypatch.setattr(replay_commits, "get_commit_body", lambda _: "body")
+    api = Mock(return_value='{"html_url":"https://github.com/owner/repo/pull/1"}')
+    monkeypatch.setattr(replay_commits, "gh_api", api)
+    config = replay_commits.Config(
+        "owner/repo", "start", "main", "feature", "main", "", ""
+    )
+
+    assert replay_commits.create_pull_request(config, "signed").endswith("/pull/1")
+    payload = api.call_args.kwargs["input_data"]
+    if count == 1:
+        assert payload["title"] == "subject"
+        assert payload["body"] == "body"
+    elif token:
+        assert (payload["title"], payload["body"]) == (
+            replay_commits.generate_fallback_pr_content(["commit"] * count, config)
+        )
+    else:
+        assert payload["title"] == "AI title"
+        assert payload["body"] == "AI body"
+
+    model_env = tmp_path / "pr-model-env.json"
+    if token or count == 1:
+        assert not model_env.exists()
+    else:
+        assert json.loads(model_env.read_text())["GH_TOKEN"] == "model-token-marker"
 
 
 class TestReplayFetch:

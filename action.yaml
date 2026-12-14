@@ -99,6 +99,11 @@ inputs:
     required: false
     default: ${{ github.token }}
 
+  replay_token:
+    description: Optional token for signed replay and PR creation; never passed to OpenCode
+    required: false
+    default: ""
+
   replay_new_branch_only:
     description: Reject existing remote branches during signed commit replay
     required: false
@@ -746,6 +751,7 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github_token }}
+        REPLAY_TOKEN: ${{ inputs.replay_token }}
         REPLAY_NEW_BRANCH_ONLY: ${{ inputs.replay_new_branch_only }}
       run: |
         python3 "${{ github.action_path }}/scripts/replay_commits.py" \

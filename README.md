@@ -95,6 +95,7 @@ See [`examples/agent.yaml`](./examples/agent.yaml) for a complete workflow with 
 | `prompt_path` | `.github/prompts` | Path to prompts directory |
 | `prompt_vars` | - | JSON object for template substitution |
 | `github_token` | `github.token` | GitHub token for API access |
+| `replay_token` | `""` | Optional token used only for signed replay and PR creation; defaults to `github_token`. With this input, multi-commit PR text uses the deterministic fallback rather than OpenCode. |
 | `replay_new_branch_only` | `false` | Signed replay creates a new remote branch only; existing branches and concurrent name collisions fail without updating the ref. Does not restrict the agent's own GitHub commands. |
 | `opencode_version` | `1.19.6` | OpenCode version to install |
 | `oh_my_opencode_version` | `5.1.92` | oh-my-opencode version to install |
@@ -351,6 +352,48 @@ For production use. Provides higher API limits, can trigger workflows, and commi
 The `<bot_name>: working` label is always managed with the job's `GITHUB_TOKEN`, so its label events do not start new workflow runs. Grant the job `issues: write` and `pull-requests: write` to keep that label on pull requests.
 
 See the commented section in [`examples/agent.yaml`](./examples/agent.yaml) for the complete pattern.
+
+### Separate replay token
+
+Keep the model's App token at `pull-requests: read` and mint a separate token for signed replay and PR creation in a workflow step outside the model. The replay token needs `contents: write` and `pull-requests: write`; pass it only through `replay_token`, never through the job environment, checkout credentials, prompt variables or OpenCode config. The App itself must have these permissions.
+
+```yaml
+- name: Generate model token
+  id: app-token
+  # yamllint disable-line rule:line-length rule:comments
+  uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+  with:
+    app-id: ${{ secrets.APP_ID }}
+    private-key: ${{ secrets.APP_PRIVATE_KEY }}
+    permission-contents: write
+    permission-issues: write
+    permission-pull-requests: read
+
+- name: Generate replay token
+  id: replay-token
+  # yamllint disable-line rule:line-length rule:comments
+  uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+  with:
+    app-id: ${{ secrets.APP_ID }}
+    private-key: ${{ secrets.APP_PRIVATE_KEY }}
+    permission-contents: write
+    permission-pull-requests: write
+
+- uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+  with:
+    fetch-depth: 0
+    persist-credentials: false
+
+- uses: dobbyphus/action@main
+  with:
+    anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+    github_token: ${{ steps.app-token.outputs.token }}
+    replay_token: ${{ steps.replay-token.outputs.token }}
+    bot_login: my-app[bot]
+    approve: false
+```
+
+With `replay_token`, multi-commit PR titles and bodies use the existing deterministic fallback so the replay step never starts OpenCode with the privileged token. Single-commit PR text still comes from the commit message. Omitting the input or passing an empty value preserves the existing token and PR-text behavior. This does not recover PRs missing from branches pushed by earlier failed runs.
 
 ### Personal Access Token
 
