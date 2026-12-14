@@ -16,7 +16,15 @@ def review(state: str, commit_id: str = HEAD, login: str = BOT) -> dict:
 class TestHasFormalReview:
     def test_detects_formal_review_on_head(self):
         assert has_formal_review([review("APPROVED")], BOT, HEAD)
+        assert has_formal_review([review("APPROVED")], BOT, HEAD, approve=False)
         assert has_formal_review([review("CHANGES_REQUESTED")], BOT, HEAD)
+
+    def test_detects_passing_comment_on_head(self):
+        passing = review("COMMENTED") | {"body": "No blocking issues found."}
+        assert has_formal_review([passing], BOT, HEAD, approve=False)
+        assert not has_formal_review([passing], BOT, HEAD)
+        assert not has_formal_review([passing], BOT, "other-head")
+        assert not has_formal_review([passing], "other-bot", HEAD)
 
     def test_ignores_comments_other_heads_and_other_users(self):
         reviews = [

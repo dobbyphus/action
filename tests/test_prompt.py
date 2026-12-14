@@ -1,6 +1,14 @@
 import importlib.util
+import sys
 import tempfile
 from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+
+from substitute import substitute
+from vars import review_variables
 
 
 def load_prompt_module():
@@ -142,14 +150,18 @@ class TestGitHubActionPromptGuidance:
 
         assert "Review only. Do not edit files, commit, or push." in required_steps
 
-    def test_review_output_is_deterministic(self):
-        review_prompt = (
-            Path(__file__).parent.parent / "prompts" / "review.md"
-        ).read_text()
+    @pytest.mark.parametrize("approve", [True, False])
+    def test_review_output_is_deterministic(self, approve):
+        root = Path(__file__).parent.parent
+        variables = review_variables(approve)
+        review_prompt = substitute((root / "prompts/review.md").read_text(), variables)
+        shared = substitute(
+            (root / "prompts/base/github_env.md").read_text(), variables
+        )
         output = review_prompt.split("## Output\n", 1)[1]
-
         assert "--request-changes" in output
-        assert "--approve" in output
+        assert ("--approve" in output) == approve
         assert "--comment" in output
+        assert ("NEVER approve a pull request" in shared) != approve
         assert "exactly one" in output
         assert "No blocking issues found." in review_prompt
