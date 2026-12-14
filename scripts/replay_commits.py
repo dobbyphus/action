@@ -409,8 +409,12 @@ def create_pull_request(config: Config, head_sha: str) -> str:
         title = get_commit_subject(commits[0])
         body = get_commit_body(commits[0])
     elif len(commits) > 1:
-        print("Generating PR title and body from commits...")
-        title, body = generate_pr_content_with_ai(commits, config)
+        if os.environ.get("REPLAY_TOKEN"):
+            # Never run a model in the privileged replay environment.
+            title, body = generate_fallback_pr_content(commits, config)
+        else:
+            print("Generating PR title and body from commits...")
+            title, body = generate_pr_content_with_ai(commits, config)
     else:
         title = f"Changes from {config.current_branch}"
         body = ""
@@ -447,6 +451,9 @@ def main() -> int:
     start_sha = sys.argv[1]
     start_branch = sys.argv[2]
     issue_number = sys.argv[3] if len(sys.argv) > 3 else ""
+
+    if replay_token := os.environ.get("REPLAY_TOKEN"):
+        os.environ["GH_TOKEN"] = replay_token
 
     policy = os.environ.get("REPLAY_NEW_BRANCH_ONLY", "false")
     if policy not in ("true", "false"):
