@@ -96,8 +96,8 @@ See [`examples/agent.yaml`](./examples/agent.yaml) for a complete workflow with 
 | `prompt_vars` | - | JSON object for template substitution |
 | `github_token` | `github.token` | GitHub token for API access |
 | `replay_new_branch_only` | `false` | Signed replay creates a new remote branch only; existing branches and concurrent name collisions fail without updating the ref. Does not restrict the agent's own GitHub commands. |
-| `opencode_version` | `latest` | OpenCode version to install |
-| `oh_my_opencode_version` | `latest` | oh-my-opencode version to install |
+| `opencode_version` | `1.19.6` | OpenCode version to install |
+| `oh_my_opencode_version` | `5.1.92` | oh-my-opencode version to install |
 | `config_json` | - | Full opencode.json content (advanced) |
 | `enabled_providers` | - | JSON array of provider IDs to enable |
 | `disabled_providers` | - | JSON array of provider IDs to disable |
@@ -113,6 +113,8 @@ See [`examples/agent.yaml`](./examples/agent.yaml) for a complete workflow with 
 | `approve` | `true` | Approve passing reviews; `false` posts COMMENT and prohibits approval |
 | `force_review` | `false` | Review even when `bot_login` already approved or requested changes on the current PR head |
 | `verify_review` | `true` | Fail review runs that post no new review from `bot_login`. Set to `false` when the calling workflow posts the review itself. |
+
+The defaults use the qualified OpenCode 1.19.6 / OMO 5.1.92 pair because OpenCode 2.x moved its plugin SDK to `@opencode/plugin`, and current OMO releases (5.1.111 latest, 5.1.114 beta) load on 2.x with agents, tools and hooks inactive. The defaults will move when OMO ships functional 2.x support; explicit consumer inputs continue to override them.
 
 ## How It Works
 
