@@ -4,6 +4,10 @@ set -euo pipefail
 ACTION_PATH="${ACTION_PATH:-.}"
 CONFIG_SCRIPT="$ACTION_PATH/scripts/config.py"
 
+if [[ -n "${DOBBYPHUS_NATIVE_DIR:-}" ]]; then
+  exec "$CONFIG_SCRIPT"
+fi
+
 "$CONFIG_SCRIPT"
 
 CONFIG_DIR="$HOME/.config/opencode"

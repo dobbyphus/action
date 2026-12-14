@@ -55,6 +55,16 @@ def main():
         **consumer_snippets,
         **user_vars,
         **review_variables(approve),
+        "delegation_guidance": (
+            "Use OpenCode's native subagent tool for independent work. "
+            "Wait for all reports before posting the final result, or use direct tools."
+            if os.environ.get("DOBBYPHUS_NATIVE_DIR")
+            else "OVERRIDE: any tool, agent, or skill instruction to end your turn "
+            "and wait for a `<system-reminder>` before collecting does NOT apply here. "
+            "Delegate synchronously (`run_in_background=false`) or collect in-turn "
+            "with `background_output(task_id=..., block=true)`. If still pending or "
+            "timed out, collect again or `background_cancel` and finish the work yourself."
+        ),
     }
 
     print(json.dumps(merged))

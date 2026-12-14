@@ -38,7 +38,7 @@ def test_qualified_defaults_and_explicit_overrides(tmp_path, override):
         },
         check=True,
     )
-    assert output.read_text().splitlines() == [
-        f"opencode={versions[0]}",
-        f"oh_my_opencode={versions[1]}",
-    ]
+    expected = [f"opencode={versions[0]}"]
+    if not override:
+        expected.append(f"oh_my_opencode={versions[1]}")
+    assert output.read_text().splitlines() == expected

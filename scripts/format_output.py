@@ -243,6 +243,8 @@ def process_stream(stream: IO[str], output: TextIO = sys.stdout) -> str | None:
 
 def run_opencode(prompt: str, output: TextIO = sys.stdout) -> int:
     base_cmd = ["opencode", "run"]
+    if os.environ.get("DOBBYPHUS_NATIVE_DIR"):
+        base_cmd.append("--standalone")
     if should_print_logs():
         base_cmd.append("--print-logs")
     base_cmd.extend(["--format", "json", prompt])

@@ -5,6 +5,16 @@ CONFIG_DIR="$HOME/.config/opencode"
 runtime_dir="${DOBBYPHUS_RUNTIME_DIR:-}"
 
 if [[ "${1:-}" == "--cleanup" ]]; then
+  native_dir="${DOBBYPHUS_NATIVE_DIR:-}"
+  if [[ -n "$native_dir" ]]; then
+    if [[ "${native_dir%/*}" != "$RUNNER_TEMP" ||
+      ! "${native_dir##*/}" =~ ^dobbyphus\.[a-zA-Z0-9]{6}$ || -L "$native_dir" ]]; then
+      echo "Refusing to clean up an unexpected native OpenCode directory" >&2
+      exit 1
+    fi
+    rm -rf -- "$native_dir"
+    exit 0
+  fi
   [[ -n "$runtime_dir" ]] || exit 0
   if [[ "${runtime_dir%/*}" != "$CONFIG_DIR" ||
     ! "${runtime_dir##*/}" =~ ^runtime\.[a-zA-Z0-9]{6}$ ||

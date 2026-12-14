@@ -93,18 +93,32 @@ install_opencode() {
   install -m 0755 "$tmp_dir/opencode" "$HOME/.opencode/bin/opencode"
 }
 
-if [[ "$(uname -s)" == "Linux" ]] && ! command -v tmux &>/dev/null; then
-  sudo apt-get update -qq
-  sudo apt-get install -y -qq --no-install-recommends tmux
+cached_version=""
+if [[ -x "$HOME/.opencode/bin/opencode" ]]; then
+  cached_version=$("$HOME/.opencode/bin/opencode" --version)
+  cached_version="${cached_version##* }"
 fi
-
-if [[ ! -x "$HOME/.opencode/bin/opencode" ]]; then
+if [[ "${cached_version#v}" != "${OPENCODE_VERSION#v}" ]]; then
   install_opencode
 fi
 
 # Add to current PATH (GITHUB_PATH only affects subsequent steps)
 export PATH="$HOME/.opencode/bin:$PATH"
 echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+
+if [[ "$OPENCODE_VERSION" =~ ^v?2\. ]]; then
+  # V2 imports auth.json only on first database creation. Never reuse another
+  # invocation's database or pick up the v1 installer's global plugin config.
+  native_dir=$(mktemp -d "$RUNNER_TEMP/dobbyphus.XXXXXX")
+  echo "native_dir=$native_dir" >> "$GITHUB_OUTPUT"
+  echo "OpenCode ${OPENCODE_VERSION#v}: using native agents (no OMO)"
+  exit 0
+fi
+
+if [[ "$(uname -s)" == "Linux" ]] && ! command -v tmux &>/dev/null; then
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq --no-install-recommends tmux
+fi
 
 OMO_VERSION="${OH_MY_OPENCODE_VERSION:-latest}"
 CONFIG_DIR="$HOME/.config/opencode"

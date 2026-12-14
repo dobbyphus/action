@@ -110,7 +110,7 @@ inputs:
     default: "false"
 
   opencode_version:
-    description: OpenCode version to install
+    description: OpenCode version to install (1.x with OMO, 2.x with native agents)
     required: false
     # renovate: datasource=github-releases depName=anomalyco/opencode
     default: "1.19.6"
@@ -583,10 +583,6 @@ runs:
           --add-label "$LABEL" || true
 
     # === INSTALL & CONFIGURE ===
-    - name: Setup Bun
-      if: steps.review_baseline.outputs.skip != 'true'
-      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-
     - name: Get versions
       if: steps.review_baseline.outputs.skip != 'true'
       id: version
@@ -597,6 +593,10 @@ runs:
         OH_MY_OPENCODE_VERSION: ${{ inputs.oh_my_opencode_version }}
         GH_TOKEN: ${{ inputs.github_token }}
 
+    - name: Setup Bun
+      if: steps.version.outputs.oh_my_opencode != ''
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
     - name: Cache opencode
       if: steps.review_baseline.outputs.skip != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -606,6 +606,7 @@ runs:
         key: opencode-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.opencode }}
 
     - name: Install
+      id: install
       if: steps.review_baseline.outputs.skip != 'true'
       shell: bash
       run: ${{ github.action_path }}/scripts/install.sh
@@ -628,6 +629,7 @@ runs:
       run: ${{ github.action_path }}/scripts/configure.sh
       env:
         ACTION_PATH: ${{ github.action_path }}
+        DOBBYPHUS_NATIVE_DIR: ${{ steps.install.outputs.native_dir }}
         AUTH_JSON: ${{ inputs.auth_json }}
         CONFIG_JSON: ${{ inputs.config_json }}
         ENABLED_PROVIDERS: ${{ inputs.enabled_providers }}
@@ -656,7 +658,7 @@ runs:
         GITHUB_TOKEN: ${{ inputs.github_token }}
 
     - name: Warm provider cache
-      if: steps.review_baseline.outputs.skip != 'true'
+      if: steps.version.outputs.oh_my_opencode != ''
       shell: bash
       run: ${{ github.action_path }}/scripts/warmup.sh
 
@@ -673,6 +675,7 @@ runs:
         exit 0
       env:
         ACTION_PATH: ${{ github.action_path }}
+        DOBBYPHUS_NATIVE_DIR: ${{ steps.install.outputs.native_dir }}
         MODE: ${{ steps.mode.outputs.value }}
         APPROVE: ${{ inputs.approve }}
         OH_MY_OPENCODE_VERSION: ${{ steps.version.outputs.oh_my_opencode }}
@@ -751,6 +754,7 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github_token }}
+        DOBBYPHUS_NATIVE_DIR: ${{ steps.install.outputs.native_dir }}
         REPLAY_TOKEN: ${{ inputs.replay_token }}
         REPLAY_NEW_BRANCH_ONLY: ${{ inputs.replay_new_branch_only }}
       run: |
@@ -763,6 +767,8 @@ runs:
       id: cleanup_runtime
       if: always()
       shell: bash
+      env:
+        DOBBYPHUS_NATIVE_DIR: ${{ steps.install.outputs.native_dir }}
       run: '"${{ github.action_path }}/scripts/restore-runtime.sh" --cleanup'
 
     - name: Determine final exit code
