@@ -99,6 +99,7 @@ jobs:
         with:
           bot_name: dobbyphus
           bot_login: dobbyphus[bot]
+          opencode_version: "2.5.1"
           auth_json: ${{ secrets.COPILOT_AUTH_JSON }}
           provider_anthropic: "no"
           provider_copilot: "yes"

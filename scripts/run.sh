@@ -3,26 +3,7 @@ set -uo pipefail
 
 ACTION_PATH="${ACTION_PATH:-.}"
 PROMPT_PATH="${PROMPT_PATH:-.github/prompts}"
-OMO_FILE="$HOME/.config/opencode/oh-my-openagent.json"
-OPENCODE_FILE="$HOME/.config/opencode/opencode.json"
-if [[ -f "$HOME/.config/opencode/dobbyphus-plugins.json" ]]; then
-  OPENCODE_FILE="$HOME/.config/opencode/dobbyphus-plugins.json"
-fi
-OMO_PACKAGE=""
-if [[ -f "$OPENCODE_FILE" ]]; then
-  OMO_PACKAGE=$(jq -r '
-    [.plugin[]? | select(type == "string") | split("@")[0]]
-    | if index("oh-my-openagent") then "oh-my-openagent"
-      elif index("oh-my-opencode") then "oh-my-opencode"
-      else empty end
-  ' "$OPENCODE_FILE")
-fi
-if [[ "$OMO_PACKAGE" == "oh-my-opencode" ]]; then
-  OMO_FILE="$HOME/.config/opencode/oh-my-opencode.json"
-elif [[ -z "$OMO_PACKAGE" && ! -f "$OMO_FILE" \
-  && -f "$HOME/.config/opencode/oh-my-opencode.json" ]]; then
-  OMO_FILE="$HOME/.config/opencode/oh-my-opencode.json"
-fi
+NATIVE_DIR="${DOBBYPHUS_NATIVE_DIR:-}"
 
 is_truthy() {
   local value="${1:-}"
@@ -53,9 +34,33 @@ for base in github_env comment_formatting file_changes; do
   fi
 done
 
-if [[ "${OH_MY_OPENCODE_VERSION:-}" =~ ^v?([0-9]+)(\.|$) ]] && (( BASH_REMATCH[1] >= 5 )); then
+OMO_FILE=""
+if [[ -n "$NATIVE_DIR" ]]; then
+  export OPENCODE_CONFIG_DIR="$NATIVE_DIR/.config/opencode"
+  export XDG_DATA_HOME="$NATIVE_DIR/.local/share"
+elif [[ "${OH_MY_OPENCODE_VERSION:-}" =~ ^v?([0-9]+)(\.|$) ]] && (( BASH_REMATCH[1] >= 5 )); then
   python3 "$ACTION_PATH/scripts/omo_config.py" "$PROMPT_APPEND" || exit 1
-  OMO_FILE=""
+else
+  OMO_FILE="$HOME/.config/opencode/oh-my-openagent.json"
+  OPENCODE_FILE="$HOME/.config/opencode/opencode.json"
+  if [[ -f "$HOME/.config/opencode/dobbyphus-plugins.json" ]]; then
+    OPENCODE_FILE="$HOME/.config/opencode/dobbyphus-plugins.json"
+  fi
+  OMO_PACKAGE=""
+  if [[ -f "$OPENCODE_FILE" ]]; then
+    OMO_PACKAGE=$(jq -r '
+      [.plugin[]? | select(type == "string") | split("@")[0]]
+      | if index("oh-my-openagent") then "oh-my-openagent"
+        elif index("oh-my-opencode") then "oh-my-opencode"
+        else empty end
+    ' "$OPENCODE_FILE")
+  fi
+  if [[ "$OMO_PACKAGE" == "oh-my-opencode" ]]; then
+    OMO_FILE="$HOME/.config/opencode/oh-my-opencode.json"
+  elif [[ -z "$OMO_PACKAGE" && ! -f "$OMO_FILE" \
+    && -f "$HOME/.config/opencode/oh-my-opencode.json" ]]; then
+    OMO_FILE="$HOME/.config/opencode/oh-my-opencode.json"
+  fi
 fi
 
 if [[ -n "$PROMPT_APPEND" ]]; then
@@ -101,7 +106,10 @@ elif [[ "${MODE:-}" == "review" ]]; then
   KEYWORDS="${REVIEW_KEYWORDS:-}"
 fi
 
-if [[ -n "$KEYWORDS" ]]; then
+if [[ -n "$NATIVE_DIR" ]]; then
+  # Without Sisyphus there is no prompt_append hook.
+  TEMPLATE="${PROMPT_APPEND}${TEMPLATE}"
+elif [[ -n "$KEYWORDS" ]]; then
   KEYWORDS=$("$SUBSTITUTE_SCRIPT" "$VARS" <<< "$KEYWORDS")
   TEMPLATE="${KEYWORDS}"$'\n'"${TEMPLATE}"
 fi
@@ -134,10 +142,11 @@ fi
 
 if [[ "${FORMAT_OUTPUT:-true}" == "true" ]] && [[ "${GITHUB_ACTIONS:-}" == "true" ]] && [[ -f "$FORMAT_SCRIPT" ]]; then
   RUN_CMD=(python3 "$FORMAT_SCRIPT" "$FINAL")
-elif [[ "$PRINT_LOGS" == "true" ]]; then
-  RUN_CMD=(opencode run --print-logs "$FINAL")
 else
-  RUN_CMD=(opencode run "$FINAL")
+  RUN_CMD=(opencode run)
+  [[ -z "$NATIVE_DIR" ]] || RUN_CMD+=(--standalone)
+  [[ "$PRINT_LOGS" != "true" ]] || RUN_CMD+=(--print-logs)
+  RUN_CMD+=("$FINAL")
 fi
 
 # A pipeline, unlike a process substitution, waits for tee to finish
@@ -161,7 +170,7 @@ fi
 
 rm -f "$RUN_LOG"
 
-if [[ "$PRINT_LOGS" == "true" ]]; then
+if [[ "$PRINT_LOGS" == "true" && -z "$NATIVE_DIR" ]]; then
   OMO_LOG_FILE="$(python3 -c 'import tempfile; print(tempfile.gettempdir() + "/oh-my-opencode.log")')"
   if [[ -f "$OMO_LOG_FILE" ]]; then
     if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then

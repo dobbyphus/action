@@ -1,11 +1,21 @@
 """Report whether the bot already posted a formal review on a PR head."""
 
+import re
 import sys
 from pathlib import Path
 
 from verify_review_output import load_reviews
 
 FORMAL_STATES = {"APPROVED", "CHANGES_REQUESTED"}
+
+
+def _is_passing_comment(body: str) -> bool:
+    # GitHub can reject a formal review, leaving a COMMENTED review with
+    # the original REQUEST_CHANGES verdict. Never let prose override it.
+    verdict = re.search(r"^### Verdict[ \t]*\r?$", body, re.MULTILINE)
+    if verdict:
+        return body[verdict.end() :].strip() == "COMMENT"
+    return "No blocking issues found." in body
 
 
 def has_formal_review(
@@ -16,15 +26,15 @@ def has_formal_review(
         if (
             isinstance(user, dict)
             and user.get("login") == bot_login
+            and review.get("commit_id") == head_sha
             and (
                 review.get("state") in FORMAL_STATES
                 or (
                     not approve
                     and review.get("state") == "COMMENTED"
-                    and "No blocking issues found." in (review.get("body") or "")
+                    and _is_passing_comment(review.get("body") or "")
                 )
             )
-            and review.get("commit_id") == head_sha
         ):
             return True
 

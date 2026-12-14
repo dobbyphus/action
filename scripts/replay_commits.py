@@ -349,8 +349,18 @@ INSTRUCTIONS:
 Write ONLY to these files. Do not output anything else."""
 
     try:
+        command = ["opencode", "run"]
+        env = None
+        if native_dir := os.environ.get("DOBBYPHUS_NATIVE_DIR"):
+            command.append("--standalone")
+            env = {
+                **os.environ,
+                "OPENCODE_CONFIG_DIR": f"{native_dir}/.config/opencode",
+                "XDG_DATA_HOME": f"{native_dir}/.local/share",
+            }
         subprocess.run(
-            ["opencode", "run", prompt],
+            [*command, prompt],
+            env=env,
             check=True,
             capture_output=True,
             text=True,

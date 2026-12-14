@@ -1,0 +1,109 @@
+---
+name: AI Agent (OpenCode 1.x + OMO)
+
+"on":
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: Custom prompt to run
+        required: false
+      issue_number:
+        description: Issue/PR number to comment on
+        required: false
+
+  issue_comment:
+    types: [created]
+
+  pull_request:
+    types: [review_requested]
+
+  pull_request_review:
+    types: [submitted]
+
+  pull_request_review_comment:
+    types: [created]
+
+jobs:
+  agent:
+    # yamllint disable rule:line-length
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issue_comment' &&
+       contains(github.event.comment.body, '@dobbyphus') &&
+       github.event.comment.user.login != 'dobbyphus[bot]' &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)) ||
+      (github.event_name == 'pull_request' &&
+       github.event.requested_reviewer.login == 'dobbyphus[bot]') ||
+      (github.event_name == 'pull_request_review' &&
+       github.event.review.user.login != 'dobbyphus[bot]' &&
+       contains(github.event.review.body, '@dobbyphus')) ||
+      (github.event_name == 'pull_request_review_comment' &&
+       contains(github.event.comment.body, '@dobbyphus') &&
+       github.event.comment.user.login != 'dobbyphus[bot]' &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+    # yamllint enable rule:line-length
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+
+    steps:
+      - name: Generate App Token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      # Checkout the working branch (PR or main) for the agent to operate on
+      - name: Checkout working branch
+        # yamllint disable-line rule:line-length rule:comments
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.head_ref || github.ref }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      # SECURITY: Checkout trusted action AFTER working branch to prevent script injection
+      # If we only use `uses: ./`, an attacker could modify scripts/replay_commits.py
+      # in their PR and it would run with GH_TOKEN access. By checking out main branch
+      # to .trusted-action, we ensure only reviewed code runs with elevated permissions.
+      - name: Checkout action (trusted)
+        # yamllint disable-line rule:line-length rule:comments
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          path: .trusted-action
+          sparse-checkout: |
+            action.yaml
+            scripts
+            prompts
+
+      - name: Determine mode
+        id: mode
+        shell: bash
+        run: |
+          EVENT="${{ github.event_name }}"
+          if [[ "$EVENT" == "pull_request" ]] || \
+             [[ "$EVENT" == "pull_request_review" ]] || \
+             [[ "$EVENT" == "pull_request_review_comment" ]]; then
+            echo "value=review" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=agent" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Use the TRUSTED action, which operates on the working branch in workspace
+      - name: Run Agent
+        uses: ./.trusted-action
+        with:
+          bot_name: dobbyphus
+          bot_login: dobbyphus[bot]
+          opencode_version: "1.19.6"
+          auth_json: ${{ secrets.COPILOT_AUTH_JSON }}
+          provider_anthropic: "no"
+          provider_copilot: "yes"
+          enabled_providers: '["github-copilot"]'
+          disabled_providers: '["anthropic","openai","google","opencode","zai-coding-plan","kimi-for-coding","opencode-go"]'
+          github_token: ${{ steps.app-token.outputs.token }}
+          mode: ${{ steps.mode.outputs.value }}

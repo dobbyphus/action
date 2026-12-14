@@ -499,6 +499,8 @@ class TestRunScript:
             ]
 
         assert "background_output(task_id=..., block=true)" in append
+        assert "run_in_background=false" in append
+        assert "600000" not in append
         assert "background_cancel" in append
         assert "any tool, agent, or skill" in append
 

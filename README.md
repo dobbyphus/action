@@ -115,7 +115,19 @@ See [`examples/agent.yaml`](./examples/agent.yaml) for a complete workflow with 
 | `force_review` | `false` | Review even when `bot_login` already approved or requested changes on the current PR head |
 | `verify_review` | `true` | Fail review runs that post no new review from `bot_login`. Set to `false` when the calling workflow posts the review itself. |
 
-The defaults use the qualified OpenCode 1.19.6 / OMO 5.1.92 pair because OpenCode 2.x moved its plugin SDK to `@opencode/plugin`, and current OMO releases (5.1.111 latest, 5.1.114 beta) load on 2.x with agents, tools and hooks inactive. The defaults will move when OMO ships functional 2.x support; explicit consumer inputs continue to override them.
+### Choosing a runtime
+
+The default is OpenCode 1.19.6 with OMO 5.1.92. To use OpenCode's native agents
+instead, set `opencode_version: "2.5.1"` (or another 2.x release). `latest`
+selects the runtime according to the resolved OpenCode release.
+
+OpenCode 2.x runs in standalone mode with fresh config and credentials for each
+invocation. Use `auth_json` or the API key inputs, `primary_model` to choose a
+model, and `config_json` for native agents, permissions and plugins. The action
+still supplies the GitHub instructions, verifies reviews and replays commits.
+It does not install OMO, use its provider cache, or apply OMO versions, presets,
+skills, commit settings or mode keywords. OMO's current 2.x entry point does not
+register Sisyphus, tools or hooks. Use 1.x if your prompts require them.
 
 ## How It Works
 
@@ -127,7 +139,7 @@ The action handles everything in a single step:
 
 ### Runtime dependency warm-up
 
-The action preinstalls registry npm plugins and freezes its generated global OpenCode
+On OpenCode 1.x the action preinstalls registry npm plugins and freezes its generated global OpenCode
 config directories before startup. Jobs running as root, or on filesystems where
 that freeze is ineffective, keep writable config and emit a warning. Custom
 `XDG_CONFIG_HOME` values fall back to OpenCode's native dependency install.
@@ -152,9 +164,11 @@ explicit `@bot review` command takes precedence over `mode`; otherwise the
 action uses the supplied mode, defaulting to `agent`.
 
 Review mode skips a PR head where `bot_login` already approved or requested
-changes. With `approve: false`, it also recognizes a passing COMMENT containing
-`No blocking issues found.` before installing or running the agent and sets the
-`review_skipped` output to `true`. Set `force_review: true` to review that
+changes. With `approve: false`, a comment review also counts if it ends with
+a `### Verdict` heading followed by `COMMENT` on its own line. For older
+reviews without a verdict heading, the action recognizes `No blocking issues found.`
+in the body. Skipping happens before installation and sets `review_skipped`
+to `true`. Set `force_review: true` to review that
 head again. To keep two triggers from reviewing one head in parallel, put the
 job in a per-PR `concurrency` group without `cancel-in-progress`; the queued
 run then sees the first review and skips.
@@ -166,8 +180,9 @@ and no `<system-reminder>` notification, so anything still pending is simply
 lost. That is how a delegated review analysis could leave the session idle
 with no review posted at all.
 
-No tools are removed and no environment flag is set. Delegation stays fully
-available in every mode, and your own `omo_config_json` `disabled_tools`
+On OpenCode 2.x, use native subagents and wait for their reports before
+submitting the review. On 1.x, delegation stays available in every mode,
+and your own `omo_config_json` `disabled_tools`
 entries pass through untouched. The constraint lives in the prompts instead:
 the agent may spawn background agents and keep working while they run, but it
 must collect every result before finishing, either by delegating synchronously
@@ -179,9 +194,10 @@ one-shot run that notification never arrives.
 
 The bundled review prompt submits exactly one review: any `BLOCKER` finding
 means `--request-changes`; otherwise `approve: true` (the default) uses
-`--approve` and `approve: false` uses `--comment`, with the body phrase
-`No blocking issues found.` If GitHub rejects the review, for example on a PR
-authored by the bot, the prompt falls back to `--comment`.
+`--approve` and `approve: false` uses `--comment`. If GitHub rejects the
+review, for example on a PR authored by the bot, the prompt falls back to
+`--comment` without changing the verdict. A `REQUEST_CHANGES` verdict posted
+as a comment is not a pass.
 
 Set `approve: false` in both agent and review calls to prohibit approval in the
 shared instructions, including requests from comments or custom prompts.

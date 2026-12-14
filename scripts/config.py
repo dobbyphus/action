@@ -285,7 +285,9 @@ def main():
     enable_playwright = os.environ.get("SKILL_ENABLE_PLAYWRIGHT")
     enable_frontend_ui_ux = os.environ.get("SKILL_ENABLE_FRONTEND_UI_UX")
 
-    auth_dir = Path.home() / ".local" / "share" / "opencode"
+    native_dir = os.environ.get("DOBBYPHUS_NATIVE_DIR")
+    home = Path(native_dir) if native_dir else Path.home()
+    auth_dir = home / ".local" / "share" / "opencode"
     auth_dir.mkdir(parents=True, exist_ok=True)
     auth_file = auth_dir / "auth.json"
 
@@ -298,10 +300,10 @@ def main():
 
     if auth_json_provided or auth:
         auth_file.write_text(json.dumps(auth, indent=2))
+    if auth_file.exists():
+        auth_file.chmod(0o600)
 
-    auth_file.chmod(0o600)
-
-    config_dir = Path.home() / ".config" / "opencode"
+    config_dir = home / ".config" / "opencode"
     config_dir.mkdir(parents=True, exist_ok=True)
     config_file = config_dir / "opencode.json"
     omo_file = config_dir / "oh-my-openagent.json"
@@ -329,11 +331,17 @@ def main():
     if provider_overrides:
         override_config = merge_configs(override_config, provider_overrides)
 
-    merged_config = pin_omo_plugin(base_config, omo_version)
+    merged_config = (
+        base_config if native_dir else pin_omo_plugin(base_config, omo_version)
+    )
     if primary_override:
         merged_config = merge_configs(merged_config, {"model": primary_override})
     if override_config:
         merged_config = merge_configs(merged_config, override_config)
+    if native_dir:
+        config_file.write_text(json.dumps(merged_config, indent=2))
+        return
+
     runtime_dir = os.environ.get("DOBBYPHUS_RUNTIME_DIR")
     if runtime_dir:
         (config_dir / "dobbyphus-plugins.json").write_text(

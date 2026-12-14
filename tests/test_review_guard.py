@@ -1,6 +1,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
 from review_guard import has_formal_review
@@ -19,12 +21,38 @@ class TestHasFormalReview:
         assert has_formal_review([review("APPROVED")], BOT, HEAD, approve=False)
         assert has_formal_review([review("CHANGES_REQUESTED")], BOT, HEAD)
 
-    def test_detects_passing_comment_on_head(self):
-        passing = review("COMMENTED") | {"body": "No blocking issues found."}
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "No blocking issues found.",
+            "### Summary\nNo blocking issues.\n\n### Verdict\nCOMMENT",
+            "Tests passed.\r\n\r\n### Verdict\r\n\r\nCOMMENT\r\n",
+        ],
+    )
+    def test_detects_passing_comment_on_head(self, body: str) -> None:
+        passing = review("COMMENTED") | {"body": body}
         assert has_formal_review([passing], BOT, HEAD, approve=False)
         assert not has_formal_review([passing], BOT, HEAD)
         assert not has_formal_review([passing], BOT, "other-head")
         assert not has_formal_review([passing], "other-bot", HEAD)
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            None,
+            "No blocking issues.",
+            "Use COMMENT for this PR.",
+            "> ### Verdict\n> COMMENT",
+            "### Verdict\nCOMMENT\nMore review pending.",
+            "### Verdict\nCOMMENT\n### Verdict\nREQUEST_CHANGES",
+            "No blocking issues found.\n### Verdict\nREQUEST_CHANGES",
+            "No blocking issues found.\n### Verdict\nAPPROVE",
+            "No blocking issues found.\n### Verdict\n",
+        ],
+    )
+    def test_other_comments_do_not_skip_review(self, body: str | None) -> None:
+        comment = review("COMMENTED") | {"body": body}
+        assert not has_formal_review([comment], BOT, HEAD, approve=False)
 
     def test_ignores_comments_other_heads_and_other_users(self):
         reviews = [

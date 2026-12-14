@@ -491,6 +491,86 @@ class TestRuntimeInstall:
         env.pop("CONFIG_JSON", None)
         return env
 
+    @pytest.mark.parametrize(
+        ("requested", "mode", "formatted"),
+        [("latest", "review", "true"), ("2.5.1", "agent", "false")],
+    )
+    def test_native_run_isolated_from_omo(
+        self,
+        tmp_path: Path,
+        install_env: dict[str, str],
+        requested: str,
+        mode: str,
+        formatted: str,
+    ) -> None:
+        binary = tmp_path / ".opencode/bin"
+        (binary / "gh").write_text("#!/bin/sh\necho v2.5.1\n")
+        (binary / "gh").chmod(0o755)
+        for name in ("curl", "bun"):
+            (binary / name).write_text("#!/bin/sh\nexit 99\n")
+            (binary / name).chmod(0o755)
+        (binary / "opencode").write_text(
+            "#!/bin/bash\n"
+            'if [[ "$1" == --version ]]; then echo "opencode v2.5.1"; exit; fi\n'
+            '[[ "$1 $2" == "run --standalone" ]] || exit 42\n'
+            'cp "$OPENCODE_CONFIG_DIR/opencode.json" config.json\n'
+            'cp "$XDG_DATA_HOME/opencode/auth.json" auth.json\n'
+            'printf "%s" "${!#}" > prompt.txt\n'
+        )
+        stale = tmp_path / ".config/opencode/oh-my-openagent.json"
+        stale.parent.mkdir(parents=True)
+        stale.write_text("{}")
+        output = tmp_path / "output"
+        auth = {"anthropic": {"type": "api", "key": "test-key"}}
+        env = {
+            **install_env,
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_OUTPUT": str(output),
+            "OPENCODE_VERSION": requested,
+            "OH_MY_OPENCODE_VERSION": "latest",
+            "AUTH_JSON": json.dumps(auth),
+            "CONFIG_JSON": '{"agents":{"build":{"mode":"primary"}}}',
+            "PRIMARY_MODEL": "anthropic/test-model",
+            "PROVIDER_ANTHROPIC": "yes",
+            "MODE": mode,
+            "APPROVE": "false",
+            "PROMPT_VARS": '{"bot_name":"testbot","pr_number":99}',
+            "AGENT_KEYWORDS": "ultrawork",
+            "REVIEW_KEYWORDS": "omo-review-keyword",
+            "GITHUB_ACTIONS": "true",
+            "FORMAT_OUTPUT": formatted,
+        }
+        subprocess.run([VERSION_SCRIPT], env=env, check=True)
+        (version,) = output.read_text().splitlines()
+        env["OPENCODE_VERSION"] = version.removeprefix("opencode=")
+        output.write_text("")
+        subprocess.run([INSTALL_SCRIPT], env=env, check=True)
+        native = Path(output.read_text().strip().removeprefix("native_dir="))
+        env["DOBBYPHUS_NATIVE_DIR"] = str(native)
+        subprocess.run([CONFIGURE_SCRIPT], env=env, check=True)
+        subprocess.run(
+            [INSTALL_SCRIPT.with_name("run.sh")], cwd=tmp_path, env=env, check=True
+        )
+        subprocess.run([RESTORE_SCRIPT, "--cleanup"], env=env, check=True)
+
+        assert not native.exists()
+        assert stale.read_text() == "{}"
+        assert json.loads((tmp_path / "auth.json").read_text()) == auth
+        config = json.loads((tmp_path / "config.json").read_text())
+        assert config["model"] == "anthropic/test-model"
+        assert config["agents"]["build"]["mode"] == "primary"
+        assert config["enabled_providers"] == ["anthropic"]
+        assert "plugin" not in config
+        prompt = (tmp_path / "prompt.txt").read_text()
+        assert "GitHub Actions as `testbot`" in prompt
+        assert "NEVER approve" in prompt
+        assert "native subagent" in prompt
+        assert "background_output" not in prompt
+        assert "ultrawork" not in prompt
+        assert "omo-review-keyword" not in prompt
+        if mode == "review":
+            assert "Review PR #99" in prompt
+
     def test_cleanup_removes_snapshot_before_next_install(
         self, tmp_path: Path, install_env: dict[str, str]
     ) -> None:

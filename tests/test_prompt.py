@@ -96,8 +96,6 @@ class TestGitHubActionPromptGuidance:
             "NEVER end a response while background tasks are still pending"
             in github_env
         )
-        assert "background_output(task_id=..., block=true)" in github_env
-        assert "run_in_background=false" in github_env
 
     def test_agent_prompt_mentions_github_actions_exception(self):
         agent_prompt = (
@@ -106,33 +104,6 @@ class TestGitHubActionPromptGuidance:
 
         assert "Exception: in GitHub Actions one-shot runs" in agent_prompt
         assert "do not finish with pending background tasks" in agent_prompt
-
-    def test_review_permits_background_with_in_turn_collection(self):
-        review_prompt = (
-            Path(__file__).parent.parent / "prompts" / "review.md"
-        ).read_text()
-
-        assert "background_output(task_id=..., block=true)" in review_prompt
-        assert "run_in_background=false" in review_prompt
-
-    def test_prompts_require_terminal_state_for_background_tasks(self):
-        prompts_dir = Path(__file__).parent.parent / "prompts"
-        github_env = (prompts_dir / "base" / "github_env.md").read_text()
-        review_prompt = (prompts_dir / "review.md").read_text()
-
-        for text in (github_env, review_prompt):
-            assert "background_cancel" in text
-
-        # The action cannot know the caller's job timeout, so it must not
-        # recommend a fixed ceiling.
-        assert "600000" not in github_env
-
-    def test_github_env_override_is_not_scoped_to_one_tool(self):
-        github_env = (
-            Path(__file__).parent.parent / "prompts" / "base" / "github_env.md"
-        ).read_text()
-
-        assert "any tool, agent, or skill" in github_env
 
     def test_review_required_steps_include_pr_diff(self):
         review_prompt = (
@@ -164,4 +135,7 @@ class TestGitHubActionPromptGuidance:
         assert "--comment" in output
         assert ("NEVER approve a pull request" in shared) != approve
         assert "exactly one" in output
-        assert "No blocking issues found." in review_prompt
+        verdicts = [
+            body.split("\nEOF", 1)[0] for body in output.split("### Verdict\n")[1:]
+        ]
+        assert verdicts == ["REQUEST_CHANGES", "APPROVE" if approve else "COMMENT"]
