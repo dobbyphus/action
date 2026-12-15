@@ -1,0 +1,68 @@
+---
+name: Runtime
+"on":
+  pull_request:
+    paths: [runtime/**, scripts/runtime-smoke.sh, scripts/warmup.sh, .github/workflows/runtime.yaml]
+  push:
+    branches: [main]
+    paths: [runtime/**, scripts/runtime-smoke.sh, scripts/warmup.sh, .github/workflows/runtime.yaml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # yamllint disable-line rule:line-length rule:comments
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash runtime/qualify.sh
+      - run: docker save lambdaphus-runtime:test -o /tmp/runtime.tar
+      # yamllint disable-line rule:line-length rule:comments
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6
+        with:
+          name: runtime
+          path: /tmp/runtime.tar
+          retention-days: 2
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.public.outputs.digest }}
+    steps:
+      # yamllint disable-line rule:line-length rule:comments
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7
+        with:
+          name: runtime
+          path: /tmp
+      - name: Push tested bytes from trusted main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          TAG: candidate-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/dobbyphus/lambdaphus-runtime:$TAG"
+          docker load -i /tmp/runtime.tar
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker tag lambdaphus-runtime:test "$image"
+          docker push "$image"
+          docker inspect "$image" --format '{{index .RepoDigests 0}}' > /tmp/reference
+          docker logout ghcr.io
+      # One-time bootstrap: the first push creates a private package. An org owner
+      # must make it public in the UI and rerun. Never emit a private candidate.
+      - name: Require anonymous digest pull
+        id: public
+        run: |
+          set -euo pipefail
+          reference=$(cat /tmp/reference)
+          docker --config "$(mktemp -d)" pull "$reference"
+          echo "digest=${reference##*@}" >> "$GITHUB_OUTPUT"
+          echo "$reference" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,10 @@
+{
+  "name": "lambdaphus-runtime",
+  "private": true,
+  "dependencies": {
+    "@opencode-ai/plugin": "1.19.6",
+    "oh-my-opencode": "5.1.92",
+    "oh-my-openagent": "5.1.92",
+    "oh-my-opencode-linux-x64-baseline": "5.1.92"
+  }
+}
