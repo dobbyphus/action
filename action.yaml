@@ -118,7 +118,7 @@ inputs:
     description: oh-my-opencode version to install
     required: false
     # renovate: datasource=npm depName=oh-my-opencode
-    default: "5.1.92"
+    default: "5.1.188"
 
   config_json:
     description: Full opencode.json content (advanced, overrides all config)
